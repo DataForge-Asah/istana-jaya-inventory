@@ -737,7 +737,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   font-weight: 750;
 }
 .login-story-copy h1 em {
-  color: #a9c7ff;
+  color: #ffffff;
   font-style: normal;
 }
 .login-story-copy p {
@@ -1062,5 +1062,271 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .logout-button {
     width: 31px;
     height: 31px;
+  }
+}
+
+
+
+/* Product price and Excel synchronization */
+.price-cell {
+  color: #1e293b;
+  font-size: 9px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+.detail-price {
+  color: var(--blue);
+  font-size: 12px;
+  font-weight: 750;
+}
+.search-result-price {
+  min-width: 118px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.search-result-price span {
+  color: #9aa1ab;
+  font-size: 8px;
+  font-weight: 750;
+  letter-spacing: .6px;
+}
+.search-result-price strong {
+  color: #1e293b;
+  font-size: 10px;
+  white-space: nowrap;
+}
+.excel-overview {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 15px;
+  margin-bottom: 16px;
+}
+.excel-card {
+  min-width: 0;
+  padding: 22px;
+}
+.excel-card-icon {
+  width: 39px;
+  height: 39px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  color: #166534;
+  background: #eaf7ef;
+  margin-bottom: 17px;
+}
+.excel-card-icon-blue {
+  color: var(--blue);
+  background: var(--blue-soft);
+}
+.excel-card .eyebrow {
+  margin-bottom: 7px;
+}
+.excel-card h2 {
+  margin: 0;
+  color: #222630;
+  font-size: 15px;
+  letter-spacing: -.35px;
+}
+.excel-card p {
+  max-width: 520px;
+  margin: 8px 0 15px;
+  color: #89919d;
+  font-size: 10px;
+  line-height: 1.7;
+}
+.excel-card-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  margin: 0 0 16px;
+}
+.excel-card-meta strong {
+  color: #222630;
+  font-size: 22px;
+  letter-spacing: -.7px;
+}
+.excel-card-meta span {
+  color: #929aa5;
+  font-size: 9px;
+}
+.excel-file-picker {
+  position: relative;
+  min-height: 38px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid #dce4f2;
+  border-radius: 7px;
+  color: #344054;
+  background: #fff;
+  font-size: 10px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: .18s ease;
+}
+.excel-file-picker:hover {
+  border-color: #a9bbf8;
+  background: #f8faff;
+}
+.excel-file-picker input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.excel-file-name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 11px;
+  color: #64748b;
+  font-size: 9px;
+  min-width: 0;
+}
+.excel-file-name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.excel-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin-top: 12px;
+  color: #b42318;
+  font-size: 9px;
+  line-height: 1.5;
+}
+.excel-error svg {
+  flex: 0 0 auto;
+}
+.excel-preview,
+.excel-guide {
+  padding: 20px;
+  margin-bottom: 16px;
+}
+.excel-preview .panel-heading {
+  align-items: center;
+}
+.excel-ready {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 9px;
+  border-radius: 20px;
+  color: #166534;
+  background: #eaf7ef;
+  font-size: 8px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.excel-more-rows {
+  margin: 10px 0 0;
+  color: #929aa5;
+  font-size: 9px;
+}
+.excel-import-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 11px 12px;
+  margin-top: 15px;
+  border: 1px solid #f0e2bd;
+  border-radius: 7px;
+  color: #8a5a0a;
+  background: #fffaf0;
+  font-size: 9px;
+  line-height: 1.6;
+}
+.excel-import-warning svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+.excel-import-warning span {
+  min-width: 0;
+}
+.excel-guide .panel-heading {
+  margin-bottom: 19px;
+}
+.excel-guide-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+.excel-guide-steps > div {
+  padding: 14px;
+  border: 1px solid #edf0f4;
+  border-radius: 8px;
+  background: #fbfcfe;
+}
+.excel-guide-steps > div > span {
+  display: inline-grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  border-radius: 7px;
+  color: var(--blue);
+  background: var(--blue-soft);
+  font-size: 8px;
+  font-weight: 800;
+  margin-bottom: 10px;
+}
+.excel-guide-steps strong {
+  display: block;
+  color: #303641;
+  font-size: 10px;
+}
+.excel-guide-steps p {
+  margin: 6px 0 0;
+  color: #929aa5;
+  font-size: 9px;
+  line-height: 1.65;
+}
+.excel-note {
+  margin-top: 15px;
+  padding-top: 13px;
+  border-top: 1px solid #edf0f4;
+  color: #858e9b;
+  font-size: 9px;
+  line-height: 1.6;
+}
+.excel-note strong {
+  color: #596273;
+}
+.excel-note code {
+  padding: 2px 4px;
+  border-radius: 4px;
+  background: #f1f3f6;
+  color: #334155;
+}
+
+@media (max-width: 900px) {
+  .excel-guide-steps {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 680px) {
+  .excel-overview {
+    grid-template-columns: 1fr;
+  }
+  .excel-card,
+  .excel-preview,
+  .excel-guide {
+    padding: 16px;
+  }
+  .excel-preview .panel-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .excel-preview .form-actions {
+    flex-wrap: wrap;
+  }
+  .search-result-price {
+    min-width: 0;
   }
 }
