@@ -1,7 +1,8 @@
 import { categories as mockCategories, initialItems, initialActivities } from './mockData';
 import { getAuthToken } from './session';
 
-const USE_MOCK = import.meta.env.VITE_USE_MOCK_DATA !== 'false';
+// Backend mode is the default so inventory changes are persisted in Laravel, not only in this browser.
+const USE_MOCK = import.meta.env.VITE_USE_MOCK_DATA === 'true';
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/$/, '');
 const ITEMS_KEY = 'istana-jaya-items-v2';
 const ACTIVITIES_KEY = 'istana-jaya-activities-v2';
@@ -47,7 +48,9 @@ export async function request(path, options = {}) {
     const validationMessages = payload?.errors
       ? Object.entries(payload.errors).map(([field, messages]) => `${field}: ${[].concat(messages).join(', ')}`).join(' ')
       : '';
-    const message = validationMessages || payload?.message || `Permintaan API gagal (${response.status})`;
+    const message = response.status === 401
+      ? 'Sesi login sudah berakhir atau tidak valid. Silakan masuk kembali sebelum mengimpor Excel.'
+      : validationMessages || payload?.message || `Permintaan API gagal (${response.status})`;
     throw new Error(message);
   }
   return payload;
@@ -104,6 +107,7 @@ function normalizeProduct(raw) {
     dept: raw.dept || '',
     barcode: raw.barcode || '',
     stock: Number(raw.stock ?? raw.qty ?? 0),
+    price: Number(raw.price ?? raw.harga ?? 0),
     original_stock: raw.qty_asli === null || raw.qty_asli === undefined ? null : Number(raw.qty_asli),
     needs_stock_check: Boolean(raw.needs_stock_check),
     unit: raw.unit ?? raw.satuan ?? 'pcs',
@@ -126,11 +130,9 @@ function toBackendProduct(data, { includeStock = true } = {}) {
     min_stock: Number(data.min_stock ?? 5),
     lokasi_rak: data.location || null,
     deskripsi: data.description || null,
+    harga: Number(data.price ?? data.harga ?? 0),
   };
   if (includeStock) {
-    // Backend Zaki mewajibkan field harga saat membuat produk.
-    // Form frontend belum mengelola harga, jadi nilai awal diset 0.
-    payload.harga = Number(data.harga ?? 0);
     payload.qty = Number(data.stock || 0);
   }
   return payload;
@@ -229,6 +231,101 @@ export async function updateItem(id, data) {
   };
   writeStore(ITEMS_KEY, items.map((item) => item.id === String(id) ? updated : item));
   return updated;
+}
+
+
+export async function importItems(rows) {
+  if (!Array.isArray(rows) || rows.length === 0) {
+    throw new Error('Tidak ada data produk untuk diimpor.');
+  }
+
+  if (!USE_MOCK) {
+    const payload = await request('/products/import', {
+      method: 'POST',
+      body: JSON.stringify({ rows }),
+    });
+    return payload?.data || payload;
+  }
+
+  seedMockData();
+  const items = readStore(ITEMS_KEY, initialItems);
+  let created = 0;
+  let updated = 0;
+  let unchanged = 0;
+  const nextItems = [...items];
+
+  for (const row of rows) {
+    const code = String(row.kode_barang || '').padStart(8, '0');
+    const category = mockCategories.find((entry) =>
+      entry.name.toLowerCase() === String(row.kategori || '').trim().toLowerCase()
+    );
+    if (!category) {
+      throw new Error(`Kategori "${row.kategori}" belum tersedia di daftar kategori demo.`);
+    }
+
+    const index = nextItems.findIndex((item) => item.code === code);
+    const existing = index >= 0 ? nextItems[index] : null;
+    const item = {
+      id: existing?.id || String(Date.now() + created + updated),
+      code,
+      name: row.nama_barang,
+      category: category.name,
+      category_id: category.id,
+      dept: row.dept || '',
+      barcode: row.barcode || '',
+      price: Number(row.harga || 0),
+      stock: Number(row.qty || 0),
+      original_stock: row.qty_asli ?? null,
+      needs_stock_check: Boolean(row.needs_stock_check),
+      unit: row.satuan || existing?.unit || 'pcs',
+      min_stock: Number(row.min_stock ?? existing?.min_stock ?? 5),
+      location: row.lokasi_rak ?? existing?.location ?? '',
+      description: row.deskripsi ?? existing?.description ?? '',
+      is_active: row.is_active ?? existing?.is_active ?? true,
+      updated_at: new Date().toISOString(),
+    };
+
+    if (index >= 0) {
+      const previous = nextItems[index];
+      const hasChanges = [
+        previous.name !== item.name,
+        previous.category !== item.category,
+        Number(previous.price) !== Number(item.price),
+        Number(previous.stock) !== Number(item.stock),
+        (previous.dept || '') !== (item.dept || ''),
+        (previous.barcode || '') !== (item.barcode || ''),
+        (previous.unit || 'pcs') !== (item.unit || 'pcs'),
+        Number(previous.min_stock ?? 5) !== Number(item.min_stock ?? 5),
+        (previous.location || '') !== (item.location || ''),
+        (previous.description || '') !== (item.description || ''),
+        Boolean(previous.needs_stock_check) !== Boolean(item.needs_stock_check),
+        Boolean(previous.is_active ?? true) !== Boolean(item.is_active ?? true),
+        (previous.original_stock ?? null) !== (item.original_stock ?? null),
+      ].some(Boolean);
+
+      if (hasChanges) {
+        nextItems[index] = item;
+        updated += 1;
+      } else {
+        unchanged += 1;
+      }
+    } else {
+      nextItems.unshift(item);
+      created += 1;
+    }
+  }
+
+  writeStore(ITEMS_KEY, nextItems);
+  addActivity({
+    type: 'in',
+    item: 'Sinkronisasi Excel',
+    quantity: rows.length,
+    unit: 'barang',
+    time: 'Baru saja',
+    note: `${created} barang baru, ${updated} barang berubah, ${unchanged} barang tetap sama`,
+  });
+
+  return { created, updated, unchanged, total: rows.length };
 }
 
 export async function updateStock(id, type, quantity, note = '') {
