@@ -2,14 +2,15 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   Activity, AlertCircle, AlertTriangle, ArrowDownRight, ArrowLeft, ArrowRight, ArrowUpRight,
   Bell, Boxes, Check, CheckCircle2, ChevronLeft, ChevronRight,
-  CircleHelp, ClipboardList, Eye, EyeOff, Filter, LayoutDashboard, LockKeyhole,
-  LogOut, Menu, Package, Pencil, Plus, RefreshCw, Search, ShieldCheck, Sparkles, X, XCircle,
+  CircleHelp, ClipboardList, Download, Eye, EyeOff, FileSpreadsheet, Filter, LayoutDashboard, LockKeyhole,
+  LogOut, Menu, Package, Pencil, Plus, RefreshCw, Search, ShieldCheck, Sparkles, Upload, X, XCircle,
 } from 'lucide-react';
-import { createItem, getActivities, getCategories, getItems, isMockMode, suggestItem, updateItem, updateStock } from './api';
+import { createItem, getActivities, getCategories, getItems, importItems, isMockMode, suggestItem, updateItem, updateStock } from './api';
 import { loginOwner, logoutOwner, restoreOwnerSession } from './auth';
+import { exportInventoryExcel, readExcelInventory } from './excel';
 
 const emptyForm = {
-  code: '', name: '', category: '', category_id: '', stock: '', unit: 'pcs', min_stock: '5',
+  code: '', name: '', category: '', category_id: '', stock: '', price: '0', unit: 'pcs', min_stock: '5',
   dept: '', barcode: '', location: '', description: '',
 };
 
@@ -17,6 +18,14 @@ function getStatus(item) {
   if (Number(item.stock) <= 0) return 'Habis';
   if (Number(item.stock) <= Number(item.min_stock ?? 5)) return 'Stok rendah';
   return 'Tersedia';
+}
+
+function formatCurrency(value) {
+  return new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    maximumFractionDigits: 0,
+  }).format(Number(value || 0));
 }
 
 // Pencarian toleran terhadap salah ketik ringan, misalnya "lamu" untuk "Lampu".
@@ -72,6 +81,7 @@ function Sidebar({ page, setPage, mobileOpen, setMobileOpen }) {
     { id: 'items', label: 'Daftar Barang', icon: Boxes },
     { id: 'add', label: 'Tambah Barang', icon: Plus },
     { id: 'stock', label: 'Update Stok', icon: RefreshCw },
+    { id: 'excel', label: 'Sinkronisasi Excel', icon: FileSpreadsheet },
   ];
   const activePage = page === 'search' ? 'items' : page;
   return <>
@@ -139,11 +149,12 @@ function EmptyState({ title, detail, action }) {
 function ItemTable({ items, onView, onEdit, compact = false }) {
   if (!items.length) return <EmptyState title="Barang belum ditemukan" detail="Coba ubah kata pencarian atau tambahkan barang baru." />;
   return <div className="table-wrap"><table className="data-table">
-    <thead><tr><th>KODE</th><th>NAMA BARANG</th><th>KATEGORI</th><th>STOK</th><th>SATUAN</th><th>STATUS</th>{!compact && <th className="align-right">AKSI</th>}</tr></thead>
+    <thead><tr><th>KODE</th><th>NAMA BARANG</th><th>KATEGORI</th><th>HARGA</th><th>STOK</th><th>SATUAN</th><th>STATUS</th>{!compact && <th className="align-right">AKSI</th>}</tr></thead>
     <tbody>{items.map((item) => <tr key={item.id}>
       <td><span className="code-text">{item.code}</span></td>
       <td><button className="item-name-button" onClick={() => onView(item)}>{item.name}</button><span className="mobile-item-sub">{item.category}</span></td>
       <td className="muted-cell">{item.category || '—'}</td>
+      <td><strong className="price-cell">{formatCurrency(item.price)}</strong></td>
       <td><strong className="stock-number">{item.stock}</strong></td>
       <td className="muted-cell">{item.unit}</td>
       <td><StatusBadge item={item} /></td>
@@ -204,7 +215,7 @@ function ItemsPage({ items, onView, onEdit, setPage, isDemo }) {
   const low = items.filter((item) => getStatus(item) === 'Stok rendah').length;
   const out = items.filter((item) => getStatus(item) === 'Habis').length;
   return <>
-    <PageHeading eyebrow="INVENTARIS / SEMUA BARANG" title="Daftar Barang" subtitle="Kelola informasi barang dan periksa jumlah stok yang tersedia." action={<button className="button button-primary" onClick={() => setPage('add')}><Plus size={16} />Tambah Barang</button>} />
+    <PageHeading eyebrow="INVENTARIS / SEMUA BARANG" title="Daftar Barang" subtitle="Kelola informasi, harga produk, dan jumlah stok yang tersedia." action={<button className="button button-primary" onClick={() => setPage('add')}><Plus size={16} />Tambah Barang</button>} />
     <div className="mini-stats"><div><span>Total item</span><strong>{items.length}</strong><small>Item terdaftar</small></div><div><span>Stok rendah</span><strong className="amber-text">{low}</strong><small>Perlu diperiksa</small></div><div><span>Stok habis</span><strong className="red-text">{out}</strong><small>Perlu pengadaan</small></div></div>
     <section className="panel inventory-panel">
       <div className="inventory-toolbar">
@@ -231,7 +242,7 @@ function ItemForm({ editingItem, onSave, onCancel, saving, onSuggest, categories
     || categories.find((category) => category.name === editingItem?.category)?.id
     || '';
   const [form, setForm] = useState(editingItem
-    ? { ...emptyForm, ...editingItem, category_id: String(editingCategoryId), stock: String(editingItem.stock), min_stock: String(editingItem.min_stock ?? 5) }
+    ? { ...emptyForm, ...editingItem, category_id: String(editingCategoryId), stock: String(editingItem.stock), price: String(editingItem.price ?? 0), min_stock: String(editingItem.min_stock ?? 5) }
     : { ...emptyForm, category_id: '' });
   const [suggesting, setSuggesting] = useState(false);
   const [aiMessage, setAiMessage] = useState('');
@@ -264,6 +275,7 @@ function ItemForm({ editingItem, onSave, onCancel, saving, onSuggest, categories
       category: categories.find((category) => String(category.id) === String(form.category_id))?.name || form.category.trim(),
       category_id: Number(form.category_id),
       stock: Number(form.stock),
+      price: Number(form.price || 0),
       min_stock: Number(form.min_stock || 0),
       dept: form.dept || '',
       barcode: form.barcode.trim(),
@@ -280,6 +292,7 @@ function ItemForm({ editingItem, onSave, onCancel, saving, onSuggest, categories
           <label className="form-field"><span>Kode barang * (8 digit)</span><input required inputMode="numeric" maxLength={8} pattern="[0-9]{8}" value={form.code} onChange={(e) => change('code', e.target.value.replace(/\D/g, '').slice(0, 8))} placeholder="Contoh: 00001415" title="Kode barang harus terdiri dari 8 angka." /></label>
           <label className="form-field"><span>Nama barang *</span><input required value={form.name} onChange={(e) => change('name', e.target.value)} placeholder="Masukkan nama barang" /></label>
           <label className="form-field"><span>Kategori *</span><select required value={form.category_id} onChange={(e) => { const selected = categories.find((category) => String(category.id) === e.target.value); setForm((current) => ({ ...current, category_id: e.target.value, category: selected?.name || '' })); }}><option value="">Pilih kategori</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
+          <label className="form-field"><span>Harga produk (Rp) *</span><input required type="number" min="0" step="1" value={form.price} onChange={(e) => change('price', e.target.value)} placeholder="Contoh: 15000" /><small className="field-hint">Harga disimpan dalam rupiah. Ubah kapan saja melalui menu edit barang.</small></label>
           <label className="form-field"><span>{editingItem ? 'Stok saat ini' : 'Stok awal *'}</span><input required type="number" min="0" step="1" value={form.stock} readOnly={Boolean(editingItem)} onChange={(e) => change('stock', e.target.value)} placeholder="Masukkan jumlah" /><small className="field-hint">{editingItem ? 'Gunakan menu Update Stok agar perubahan tercatat di riwayat.' : 'Jumlah stok awal saat barang didaftarkan.'}</small></label>
           <label className="form-field"><span>Satuan *</span><select required value={form.unit} onChange={(e) => change('unit', e.target.value)}><option value="pcs">pcs</option><option value="unit">unit</option><option value="roll">roll</option><option value="btg">btg</option><option value="meter">meter</option><option value="set">set</option><option value="dus">dus</option></select></label>
           <label className="form-field"><span>Batas stok minimum</span><input type="number" min="0" step="1" value={form.min_stock} onChange={(e) => change('min_stock', e.target.value)} placeholder="Contoh: 5" /></label>
@@ -292,7 +305,6 @@ function ItemForm({ editingItem, onSave, onCancel, saving, onSuggest, categories
       </form>
       <aside className="assist-column">
         <div className="ai-card"><div className="ai-tag"><Sparkles size={13} /> AI ASSIST</div><h3>Bantu lengkapi informasi barang</h3><p>AI dapat menyarankan kategori atau deskripsi berdasarkan nama barang. Hasilnya tetap perlu diperiksa sebelum disimpan.</p><button className="button button-light" onClick={handleSuggest} disabled={suggesting}><Sparkles size={15} />{suggesting ? 'Menyiapkan saran...' : 'Bantu dengan AI'}</button>{aiMessage && <div className="ai-feedback">{aiMessage}</div>}</div>
-        <div className="helper-card"><div className="helper-icon"><CircleHelp size={17} /></div><strong>Catatan pengisian</strong><p>Gunakan kode barang yang unik. Isi stok minimum agar sistem dapat menandai barang yang perlu diperiksa.</p></div>
       </aside>
     </div>
   </>;
@@ -342,7 +354,156 @@ function SearchPage({ items, query, setQuery, onView, onEdit, setPage }) {
     <section className="panel search-panel">
       <form className="large-search" onSubmit={(e) => { e.preventDefault(); setQuery(localQuery); }}><Search size={20} /><input autoFocus value={localQuery} onChange={(e) => { setLocalQuery(e.target.value); setQuery(e.target.value); }} placeholder="Contoh: Bola Lampu atau 00001415" /><button className="button button-primary">Cari Barang</button></form>
       <div className="search-result-heading"><strong>Hasil pencarian</strong><span>{results.length} barang ditemukan{localQuery.trim() ? ` untuk “${localQuery.trim()}”` : ''}</span></div>
-      {results.length ? <div className="search-results">{results.map((item) => <div className="search-result-card" key={item.id}><div className="product-initial">{item.name.slice(0, 1).toUpperCase()}</div><div className="search-result-info"><strong>{item.name}</strong><span>{item.code} · {item.category}</span><StatusBadge item={item} /></div><div className="search-result-stock"><span>JUMLAH STOK</span><strong>{item.stock} {item.unit}</strong></div><div className="search-result-actions"><button className="button button-outline button-small" onClick={() => onView(item)}>Lihat detail</button><button className="button button-primary button-small" onClick={() => onEdit(item)}>Edit</button></div></div>)}</div> : <EmptyState title="Tidak ada hasil" detail="Pastikan ejaan nama atau kode barang sudah benar." />}
+      {results.length ? <div className="search-results">{results.map((item) => <div className="search-result-card" key={item.id}><div className="product-initial">{item.name.slice(0, 1).toUpperCase()}</div><div className="search-result-info"><strong>{item.name}</strong><span>{item.code} · {item.category}</span><StatusBadge item={item} /></div><div className="search-result-price"><span>HARGA</span><strong>{formatCurrency(item.price)}</strong></div><div className="search-result-stock"><span>JUMLAH STOK</span><strong>{item.stock} {item.unit}</strong></div><div className="search-result-actions"><button className="button button-outline button-small" onClick={() => onView(item)}>Lihat detail</button><button className="button button-primary button-small" onClick={() => onEdit(item)}>Edit</button></div></div>)}</div> : <EmptyState title="Tidak ada hasil" detail="Pastikan ejaan nama atau kode barang sudah benar." />}
+    </section>
+  </>;
+}
+
+
+function ExcelSyncPage({ items, onImport, saving }) {
+  const [preview, setPreview] = useState(null);
+  const [fileName, setFileName] = useState('');
+  const [parsing, setParsing] = useState(false);
+  const [error, setError] = useState('');
+  const [inputKey, setInputKey] = useState(0);
+  const previewStats = useMemo(() => {
+    if (!preview?.rows?.length) return null;
+
+    const existingByCode = new Map(items.map((item) => [String(item.code || '').padStart(8, '0'), item]));
+    return preview.rows.reduce((stats, row) => {
+      const current = existingByCode.get(String(row.kode_barang || '').padStart(8, '0'));
+      if (!current) {
+        stats.created += 1;
+        return stats;
+      }
+
+      const mainChanged = [
+        current.name !== row.nama_barang,
+        String(current.category || '').trim().toLowerCase() !== String(row.kategori || '').trim().toLowerCase(),
+        Number(current.price || 0) !== Number(row.harga || 0),
+        Number(current.stock || 0) !== Number(row.qty || 0),
+      ].some(Boolean);
+      const supportingChanged = [
+        (current.dept || '') !== (row.dept || ''),
+        (current.barcode || '') !== (row.barcode || ''),
+        row.satuan !== null && row.satuan !== undefined && (current.unit || 'pcs') !== row.satuan,
+        row.min_stock !== null && row.min_stock !== undefined && Number(current.min_stock ?? 5) !== Number(row.min_stock),
+        row.lokasi_rak !== null && row.lokasi_rak !== undefined && (current.location || '') !== (row.lokasi_rak || ''),
+        row.deskripsi !== null && row.deskripsi !== undefined && (current.description || '') !== (row.deskripsi || ''),
+        Boolean(current.needs_stock_check) !== Boolean(row.needs_stock_check),
+        row.is_active !== null && row.is_active !== undefined && Boolean(current.is_active ?? true) !== Boolean(row.is_active),
+        row.qty_asli !== null && row.qty_asli !== undefined && Number(current.original_stock ?? 0) !== Number(row.qty_asli),
+      ].some(Boolean);
+
+      if (mainChanged) stats.mainUpdated += 1;
+      else if (supportingChanged) stats.supportUpdated += 1;
+      else stats.unchanged += 1;
+      return stats;
+    }, { created: 0, mainUpdated: 0, supportUpdated: 0, unchanged: 0 });
+  }, [preview, items]);
+
+  async function handleFile(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    setParsing(true);
+    setError('');
+    setPreview(null);
+    setFileName(file.name);
+
+    try {
+      const result = await readExcelInventory(file);
+      setPreview(result);
+    } catch (parseError) {
+      setError(parseError.message || 'File Excel tidak dapat dibaca.');
+      setFileName('');
+      setInputKey((value) => value + 1);
+    } finally {
+      setParsing(false);
+    }
+  }
+
+  async function applyImport() {
+    if (!preview?.rows?.length) return;
+    const result = await onImport(preview.rows);
+    if (result) {
+      setPreview(null);
+      setFileName('');
+      setInputKey((value) => value + 1);
+    }
+  }
+
+  return <>
+    <PageHeading
+      eyebrow="DATA & SINKRONISASI"
+      title="Sinkronisasi Excel"
+      subtitle="Pindahkan data inventaris antara website dan Microsoft Excel secara manual."
+      action={<button className="button button-primary" onClick={() => exportInventoryExcel(items)} disabled={!items.length}><Download size={16} />Ekspor Excel</button>}
+    />
+
+    <div className="excel-overview">
+      <section className="panel excel-card">
+        <div className="excel-card-icon"><Download size={19} /></div>
+        <span className="eyebrow">WEBSITE → EXCEL</span>
+        <h2>Ekspor data website</h2>
+        <p>Unduh seluruh produk yang tersimpan di website, termasuk harga, stok, kategori, dan kode barang ke format .xlsx.</p>
+        <div className="excel-card-meta"><strong>{items.length}</strong><span>produk siap diekspor</span></div>
+      </section>
+
+      <section className="panel excel-card">
+        <div className="excel-card-icon excel-card-icon-blue"><Upload size={19} /></div>
+        <span className="eyebrow">EXCEL → WEBSITE</span>
+        <h2>Impor perubahan Excel</h2>
+        <p>Pilih file .xlsx atau .csv yang sudah diperbarui. Produk dicocokkan menggunakan kode barang.</p>
+        <label className="excel-file-picker">
+          <input key={inputKey} type="file" accept=".xlsx,.csv" onChange={handleFile} />
+          <Upload size={15} />{parsing ? 'Membaca file...' : 'Pilih file Excel'}
+        </label>
+        {fileName && <div className="excel-file-name"><FileSpreadsheet size={14} /><span>{fileName}</span></div>}
+        {error && <div className="excel-error"><AlertCircle size={14} />{error}</div>}
+      </section>
+    </div>
+
+    {preview && <section className="panel excel-preview">
+      <div className="panel-heading">
+        <div><h2>Periksa data sebelum disinkronkan</h2><p>Sheet: {preview.sheetName} · {preview.rows.length} baris produk terdeteksi.</p></div>
+        <span className="excel-ready"><CheckCircle2 size={14} />Siap diimpor</span>
+      </div>
+      {previewStats && <div className="excel-preview-summary">
+        <div className="excel-preview-stat"><strong>{previewStats.created}</strong><span>Barang baru</span></div>
+        <div className="excel-preview-stat"><strong>{previewStats.mainUpdated}</strong><span>Data utama berubah</span></div>
+        <div className="excel-preview-stat"><strong>{previewStats.supportUpdated}</strong><span>Data pendukung berubah</span></div>
+        <div className="excel-preview-stat"><strong>{previewStats.unchanged}</strong><span>Tidak berubah</span></div>
+      </div>}
+      {previewStats && previewStats.created === 0 && previewStats.mainUpdated === 0 && previewStats.supportUpdated === 0 && <div className="excel-no-change-note"><AlertCircle size={15} /><span>Semua data pada file Excel sama dengan data website. Jika ingin mengubah stok yang tampil, edit kolom qty_bersih atau qty, lalu simpan file Excel.</span></div>}
+      {previewStats && previewStats.mainUpdated === 0 && previewStats.supportUpdated > 0 && <div className="excel-no-change-note"><AlertCircle size={15} /><span>Nama, kategori, harga, dan stok utama tidak berubah. Perubahan hanya ditemukan pada data pendukung, misalnya qty_asli (stok asli dari kasir). Untuk mengubah jumlah stok yang tampil di website, edit kolom qty_bersih atau qty.</span></div>}
+      <div className="table-wrap">
+        <table className="data-table">
+          <thead><tr><th>KODE</th><th>NAMA BARANG</th><th>KATEGORI</th><th>HARGA</th><th>STOK</th></tr></thead>
+          <tbody>{preview.rows.slice(0, 8).map((row) => <tr key={row.kode_barang}>
+            <td><span className="code-text">{row.kode_barang}</span></td>
+            <td>{row.nama_barang}</td>
+            <td className="muted-cell">{row.kategori}</td>
+            <td><strong className="price-cell">{formatCurrency(row.harga)}</strong></td>
+            <td><strong className="stock-number">{row.qty}</strong></td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+      {preview.rows.length > 8 && <p className="excel-more-rows">Menampilkan 8 dari {preview.rows.length} baris. Semua baris akan diproses saat impor.</p>}
+      <div className="excel-import-warning"><AlertCircle size={15} /><span>Barang dengan kode yang sama hanya diperbarui jika ada perubahan. Kode baru akan ditambahkan. Barang website yang tidak ada di file tidak akan dihapus. Perubahan stok dari Excel akan masuk ke riwayat sebagai penyesuaian stok.</span></div>
+      <div className="form-actions">
+        <button className="button button-primary" onClick={applyImport} disabled={saving || parsing}><Upload size={15} />{saving ? 'Menyinkronkan...' : `Terapkan ${preview.rows.length} baris ke website`}</button>
+        <button className="button button-outline" onClick={() => { setPreview(null); setFileName(''); setInputKey((value) => value + 1); }} disabled={saving}>Batal</button>
+      </div>
+    </section>}
+
+    <section className="panel excel-guide">
+      <div className="panel-heading"><div><h2>Cara kerja sinkronisasi dua arah</h2><p>Sinkronisasi dilakukan manual agar perubahan data dapat diperiksa terlebih dahulu.</p></div><FileSpreadsheet size={18} className="heading-muted-icon" /></div>
+      <div className="excel-guide-steps">
+        <div><span>01</span><strong>Unduh dari website</strong><p>Tekan Ekspor Excel untuk mengambil data terbaru dari inventaris website.</p></div>
+        <div><span>02</span><strong>Edit di Excel</strong><p>Ubah kolom harga, nama, atau stok. Untuk mengubah stok yang tampil di website, edit qty_bersih (dataset awal) atau qty (hasil ekspor website), bukan qty_asli.</p></div>
+        <div><span>03</span><strong>Unggah kembali</strong><p>Pilih file .xlsx, periksa pratinjau, lalu tekan Terapkan untuk memperbarui website.</p></div>
+      </div>
     </section>
   </>;
 }
@@ -352,7 +513,7 @@ function ItemModal({ item, onClose, onEdit, onUpdateStock }) {
   return <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}><div className="detail-modal">
     <div className="modal-header"><div><span className="eyebrow">DETAIL INVENTARIS</span><h2>Informasi Barang</h2></div><button className="icon-button" onClick={onClose}><X size={18} /></button></div>
     <div className="detail-product"><div className="product-initial large-initial">{item.name.slice(0, 1).toUpperCase()}</div><div><h3>{item.name}</h3><span>{item.code}</span><StatusBadge item={item} /></div></div>
-    <div className="detail-grid"><div><span>Kategori</span><strong>{item.category || '—'}</strong></div><div><span>Jumlah stok</span><strong>{item.stock} {item.unit}</strong></div><div><span>Batas minimum</span><strong>{item.min_stock ?? 5} {item.unit}</strong></div><div><span>Lokasi</span><strong>{item.location || 'Belum diatur'}</strong></div><div className="detail-wide"><span>Deskripsi</span><strong>{item.description || 'Tidak ada deskripsi.'}</strong></div></div>
+    <div className="detail-grid"><div><span>Kategori</span><strong>{item.category || '—'}</strong></div><div><span>Harga produk</span><strong className="detail-price">{formatCurrency(item.price)}</strong></div><div><span>Jumlah stok</span><strong>{item.stock} {item.unit}</strong></div><div><span>Batas minimum</span><strong>{item.min_stock ?? 5} {item.unit}</strong></div><div><span>Lokasi</span><strong>{item.location || 'Belum diatur'}</strong></div><div className="detail-wide"><span>Deskripsi</span><strong>{item.description || 'Tidak ada deskripsi.'}</strong></div></div>
     <div className="modal-actions"><button className="button button-outline" onClick={() => onUpdateStock(item)}><RefreshCw size={15} />Perbarui stok</button><button className="button button-primary" onClick={() => onEdit(item)}><Pencil size={15} />Edit barang</button></div>
   </div></div>;
 }
@@ -383,14 +544,16 @@ function InventoryApp({ user, onLogout }) {
     try {
       const [itemsData, activityData, categoryData] = await Promise.all([getItems(), getActivities(), getCategories()]);
       setItems(itemsData); setActivities(activityData); setCategories(categoryData);
+      return true;
     } catch (error) {
       setLoadError(error.message || 'Tidak dapat mengambil data dari server.');
+      return false;
     } finally { setLoading(false); }
   }
 
   useEffect(() => { refreshData(); }, []);
 
-  const pageTitle = useMemo(() => ({ dashboard: 'Dashboard', items: 'Daftar Barang', add: editingItem ? 'Edit Barang' : 'Tambah Barang', stock: 'Update Stok', search: 'Cari Barang' }[page] || 'Dashboard'), [page, editingItem]);
+  const pageTitle = useMemo(() => ({ dashboard: 'Dashboard', items: 'Daftar Barang', add: editingItem ? 'Edit Barang' : 'Tambah Barang', stock: 'Update Stok', search: 'Cari Barang', excel: 'Sinkronisasi Excel' }[page] || 'Dashboard'), [page, editingItem]);
   const alertCount = items.filter((item) => getStatus(item) !== 'Tersedia' || item.needs_stock_check).length;
   const showToast = (message, type = 'success') => setToast({ message, type });
 
@@ -419,6 +582,26 @@ function InventoryApp({ user, onLogout }) {
     finally { setSaving(false); }
   }
 
+  async function applyExcelImport(rows) {
+    setSaving(true);
+    try {
+      const result = await importItems(rows);
+      const refreshed = await refreshData();
+      const summary = `Sinkronisasi selesai: ${result.created || 0} barang baru, ${result.updated || 0} data diperbarui, dan ${result.unchanged || 0} barang tidak berubah.`;
+      if (refreshed) {
+        showToast(summary);
+      } else {
+        showToast('Impor sudah diterima server, tetapi daftar inventaris belum berhasil dimuat ulang. Tekan Coba lagi pada pemberitahuan di atas.', 'error');
+      }
+      return result;
+    } catch (error) {
+      showToast(error.message || 'Impor Excel gagal.', 'error');
+      return null;
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function runSuggestion(data) { return suggestItem(data); }
 
   function openSearch() { setPage('search'); }
@@ -437,6 +620,7 @@ function InventoryApp({ user, onLogout }) {
           {page === 'add' && <ItemForm key={editingItem?.id || 'new-item'} editingItem={editingItem} onSave={saveItem} onCancel={() => { setEditingItem(null); setPage('items'); }} saving={saving} onSuggest={runSuggestion} categories={categories} />}
           {page === 'stock' && <StockPage items={items} onSave={saveStock} saving={saving} initialItemId={stockItemId} setPage={setPage} />}
           {page === 'search' && <SearchPage items={items} query={searchQuery} setQuery={setSearchQuery} onView={setViewingItem} onEdit={startEdit} setPage={setPage} />}
+          {page === 'excel' && <ExcelSyncPage items={items} onImport={applyExcelImport} saving={saving} />}
         </>}
         
       </div>
@@ -480,9 +664,8 @@ function LoginPage({ onLogin }) {
           <span>INVENTORY MANAGEMENT</span>
         </div>
         <div className="login-story-copy">
-          
-          <h1>PENGELOLAAN INVENTARIS TOKO </h1>
-          
+          <span className="login-kicker">SISTEM OPERASIONAL TOKO</span>
+          <h1>Inventaris toko <em>lebih terkendali.</em></h1>
         </div>
         <div className="login-story-foot">
          
