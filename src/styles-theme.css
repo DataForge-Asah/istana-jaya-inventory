@@ -599,3 +599,20 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .notification-item-copy { display: flex; flex-direction: column; min-width: 0; }
 .notification-item-copy strong { font-size: 12px; color: #1e293b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .notification-item-copy span { font-size: 11px; color: #64748b; margin-top: 2px; }
+
+.profile-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 2px 6px 2px 2px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.profile-trigger:hover { background: #f1f5f9; }
+.profile-modal { max-width: 520px; }
+.profile-modal-form { margin-top: 16px; display: flex; flex-direction: column; gap: 16px; }
+.profile-modal-section { padding-top: 14px; border-top: 1px solid #e5ebf3; }
+.profile-modal-section-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; font-size: 13px; color: #1e293b; }

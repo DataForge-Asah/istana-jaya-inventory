@@ -12,6 +12,7 @@ const DEMO_OWNER = {
   id: 1,
   name: 'Pemilik Toko',
   username: 'owner',
+  email: 'owner@istanajaya.com',
   role: 'owner',
   is_active: true,
 };
@@ -31,6 +32,7 @@ function assertOwner(user) {
     id: user.id,
     name: user.name || 'Pemilik Toko',
     username: user.username || '',
+    email: user.email || '',
     role: user.role,
     is_active: user.is_active !== false,
   };
@@ -102,4 +104,44 @@ export async function logoutOwner() {
 
   clearAuthToken();
   clearDemoUser();
+}
+
+export async function updateOwnerProfile({
+  name,
+  username,
+  email,
+  current_password = '',
+  password = '',
+  password_confirmation = '',
+}) {
+  if (isMockMode()) {
+    const current = getDemoUser() || DEMO_OWNER;
+    const updated = assertOwner({
+      ...current,
+      name: name.trim(),
+      username: username.trim(),
+      email: email.trim(),
+    });
+    setDemoUser(updated);
+    return updated;
+  }
+
+  const body = {
+    name: name.trim(),
+    username: username.trim(),
+    email: email.trim(),
+  };
+
+  if (password) {
+    body.current_password = current_password;
+    body.password = password;
+    body.password_confirmation = password_confirmation;
+  }
+
+  const payload = await request('/auth/profile', {
+    method: 'PUT',
+    body: JSON.stringify(body),
+  });
+
+  return assertOwner(unwrapUser(payload));
 }

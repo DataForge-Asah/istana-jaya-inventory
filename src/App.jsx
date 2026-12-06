@@ -6,7 +6,7 @@ import {
   LogOut, Menu, Package, Pencil, Plus, RefreshCw, Search, ShieldCheck, Sparkles, Upload, X, XCircle,
 } from 'lucide-react';
 import { createItem, getActivities, getCategories, getItems, importItems, isMockMode, suggestItem, updateItem, updateStock } from './api';
-import { loginOwner, logoutOwner, restoreOwnerSession } from './auth';
+import { loginOwner, logoutOwner, restoreOwnerSession, updateOwnerProfile } from './auth';
 import { exportInventoryExcel, readExcelInventory } from './excel';
 
 const emptyForm = {
@@ -105,7 +105,7 @@ function Sidebar({ page, setPage, mobileOpen, setMobileOpen }) {
   </>;
 }
 
-function Topbar({ title, items = [], setSearchQuery, onSearch, onView, setMobileOpen, alertCount, onOpenAlerts, user, onLogout }) {
+function Topbar({ title, items = [], setSearchQuery, onSearch, onView, setMobileOpen, alertCount, onOpenAlerts, user, onOpenProfile, onLogout }) {
   const [query, setQuery] = useState('');
   const [notifOpen, setNotifOpen] = useState(false);
   const initials = (user?.name || 'Owner').split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
@@ -194,8 +194,10 @@ function Topbar({ title, items = [], setSearchQuery, onSearch, onView, setMobile
       </div>}
     </div>
     <div className="profile-chip">
-      <div className="avatar">{initials}</div>
-      <div className="profile-copy"><strong>{user?.name || 'Pemilik Toko'}</strong><span>Owner</span></div>
+      <button type="button" className="profile-trigger" onClick={onOpenProfile} title="Edit profil & password">
+        <div className="avatar">{initials}</div>
+        <div className="profile-copy"><strong>{user?.name || 'Pemilik Toko'}</strong><span>Owner</span></div>
+      </button>
       <button className="logout-button" onClick={onLogout} title="Keluar dari aplikasi" aria-label="Keluar"><LogOut size={16} /></button>
     </div>
   </header>;
@@ -612,6 +614,118 @@ function ItemModal({ item, onClose, onEdit, onUpdateStock }) {
   </div></div>;
 }
 
+function ProfileModal({ open, user, onClose, onSaved }) {
+  const [name, setName] = useState(user?.name || '');
+  const [username, setUsername] = useState(user?.username || '');
+  const [email, setEmail] = useState(user?.email || '');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPasswords, setShowPasswords] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    setName(user?.name || '');
+    setUsername(user?.username || '');
+    setEmail(user?.email || '');
+    setCurrentPassword('');
+    setNewPassword('');
+    setConfirmPassword('');
+    setError('');
+  }, [open, user]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape' && !saving) onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, saving, onClose]);
+
+  if (!open) return null;
+
+  async function submit(event) {
+    event.preventDefault();
+    setError('');
+
+    if (newPassword || confirmPassword || currentPassword) {
+      if (!currentPassword) {
+        setError('Masukkan password saat ini untuk mengganti password.');
+        return;
+      }
+      if (newPassword.length < 8) {
+        setError('Password baru minimal terdiri dari 8 karakter.');
+        return;
+      }
+      if (newPassword !== confirmPassword) {
+        setError('Konfirmasi password baru tidak cocok.');
+        return;
+      }
+    }
+
+    setSaving(true);
+    try {
+      const updatedUser = await updateOwnerProfile({
+        name,
+        username,
+        email,
+        current_password: currentPassword,
+        password: newPassword,
+        password_confirmation: confirmPassword,
+      });
+      onSaved(updatedUser, Boolean(newPassword));
+      onClose();
+    } catch (err) {
+      setError(err.message || 'Gagal memperbarui profil.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !saving) onClose(); }}>
+    <div className="detail-modal profile-modal" role="dialog" aria-modal="true" aria-labelledby="profile-modal-title">
+      <div className="modal-header">
+        <div>
+          <span className="eyebrow">AKUN PEMILIK TOKO</span>
+          <h2 id="profile-modal-title">Edit Profil & Password</h2>
+        </div>
+        <button className="icon-button" disabled={saving} onClick={onClose} aria-label="Tutup"><X size={18} /></button>
+      </div>
+      <form className="profile-modal-form" onSubmit={submit}>
+        <div className="form-grid">
+          <label className="form-field"><span>Nama lengkap *</span><input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Nama pemilik toko" /></label>
+          <label className="form-field"><span>Username *</span><input required value={username} onChange={(e) => setUsername(e.target.value)} placeholder="Username login" /></label>
+          <label className="form-field form-field-wide"><span>Email *</span><input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="owner@istanajaya.com" /></label>
+        </div>
+
+        <div className="profile-modal-section">
+          <div className="profile-modal-section-head">
+            <strong>Ubah Password (Opsional)</strong>
+            <button type="button" className="text-link" onClick={() => setShowPasswords((v) => !v)}>
+              {showPasswords ? <><EyeOff size={14} /> Sembunyikan</> : <><Eye size={14} /> Tampilkan</>}
+            </button>
+          </div>
+          <div className="form-grid">
+            <label className="form-field form-field-wide"><span>Password saat ini</span><input type={showPasswords ? 'text' : 'password'} value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} placeholder="Isi jika ingin mengganti password" autoComplete="current-password" /></label>
+            <label className="form-field"><span>Password baru</span><input type={showPasswords ? 'text' : 'password'} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="Minimal 8 karakter" autoComplete="new-password" /></label>
+            <label className="form-field"><span>Konfirmasi password baru</span><input type={showPasswords ? 'text' : 'password'} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Ulangi password baru" autoComplete="new-password" /></label>
+          </div>
+        </div>
+
+        {error && <div className="inline-error"><AlertCircle size={15} />{error}</div>}
+
+        <div className="modal-actions">
+          <button type="button" className="button button-outline" disabled={saving} onClick={onClose}>Batal</button>
+          <button type="submit" className="button button-primary" disabled={saving}><Check size={15} />{saving ? 'Menyimpan...' : 'Simpan Perubahan'}</button>
+        </div>
+      </form>
+    </div>
+  </div>;
+}
+
 function LogoutConfirmModal({ open, loading, onCancel, onConfirm }) {
   useEffect(() => {
     if (!open) return undefined;
@@ -652,7 +766,7 @@ function Toast({ toast, onClose }) {
   return <div className={`toast ${toast.type === 'error' ? 'toast-error' : 'toast-success'}`}>{toast.type === 'error' ? <AlertCircle size={17} /> : <CheckCircle2 size={17} />}<span>{toast.message}</span><button onClick={onClose}><X size={15} /></button></div>;
 }
 
-function InventoryApp({ user, onLogout }) {
+function InventoryApp({ user, onUserUpdated, onLogout }) {
   const [items, setItems] = useState([]);
   const [activities, setActivities] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -668,6 +782,7 @@ function InventoryApp({ user, onLogout }) {
   const [loadError, setLoadError] = useState('');
   const [confirmLogoutOpen, setConfirmLogoutOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
 
   async function refreshData() {
     setLoading(true); setLoadError('');
@@ -749,7 +864,7 @@ function InventoryApp({ user, onLogout }) {
   return <div className="app-shell">
     <Sidebar page={page} setPage={(next) => { setEditingItem(null); setPage(next); }} mobileOpen={mobileOpen} setMobileOpen={setMobileOpen} />
     <main className="main-area">
-      <Topbar title={pageTitle} items={items} setSearchQuery={setSearchQuery} onSearch={openSearch} onView={setViewingItem} setMobileOpen={setMobileOpen} alertCount={alertCount} onOpenAlerts={() => setPage('items')} user={user} onLogout={() => setConfirmLogoutOpen(true)} />
+      <Topbar title={pageTitle} items={items} setSearchQuery={setSearchQuery} onSearch={openSearch} onView={setViewingItem} setMobileOpen={setMobileOpen} alertCount={alertCount} onOpenAlerts={() => setPage('items')} user={user} onOpenProfile={() => setProfileOpen(true)} onLogout={() => setConfirmLogoutOpen(true)} />
       <div className="page-content">
         {isMockMode() && <div className="demo-banner"><span className="demo-dot" /><strong>MODE DEMO</strong><span>Data tersimpan di browser ini. Integrasi Laravel belum diaktifkan.</span></div>}
         {loadError && <div className="error-banner"><AlertCircle size={16} /><span>{loadError} Pastikan Laravel aktif dan alamat API sudah benar.</span><button onClick={refreshData}>Coba lagi</button></div>}
@@ -765,6 +880,15 @@ function InventoryApp({ user, onLogout }) {
       </div>
     </main>
     <ItemModal item={viewingItem} onClose={() => setViewingItem(null)} onEdit={startEdit} onUpdateStock={updateStockFromModal} />
+    <ProfileModal
+      open={profileOpen}
+      user={user}
+      onClose={() => setProfileOpen(false)}
+      onSaved={(updatedUser, passwordChanged) => {
+        onUserUpdated(updatedUser);
+        showToast(passwordChanged ? 'Profil dan password berhasil diperbarui.' : 'Profil berhasil diperbarui.');
+      }}
+    />
     <LogoutConfirmModal open={confirmLogoutOpen} loading={loggingOut} onCancel={() => setConfirmLogoutOpen(false)} onConfirm={confirmLogout} />
     <Toast toast={toast} onClose={() => setToast(null)} />
   </div>;
@@ -877,5 +1001,5 @@ export default function App() {
   }
 
   if (!user) return <LoginPage onLogin={handleLogin} />;
-  return <InventoryApp user={user} onLogout={handleLogout} />;
+  return <InventoryApp user={user} onUserUpdated={setUser} onLogout={handleLogout} />;
 }
