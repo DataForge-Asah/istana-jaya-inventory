@@ -537,6 +537,40 @@ function ItemModal({ item, onClose, onEdit, onUpdateStock }) {
   </div></div>;
 }
 
+function LogoutConfirmModal({ open, loading, onCancel, onConfirm }) {
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape' && !loading) onCancel();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, loading, onCancel]);
+
+  if (!open) return null;
+
+  return <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !loading) onCancel(); }}>
+    <div className="detail-modal confirm-modal" role="dialog" aria-modal="true" aria-labelledby="logout-confirm-title">
+      <div className="modal-header">
+        <div>
+          <span className="eyebrow">KONFIRMASI KELUAR</span>
+          <h2 id="logout-confirm-title">Keluar dari aplikasi?</h2>
+        </div>
+        <button className="icon-button" disabled={loading} onClick={onCancel} aria-label="Tutup"><X size={18} /></button>
+      </div>
+      <p className="confirm-modal-copy">
+        Anda akan keluar dari sesi pemilik toko. Anda perlu masuk kembali untuk mengakses dan mengelola data inventaris.
+      </p>
+      <div className="modal-actions">
+        <button type="button" className="button button-outline" disabled={loading} onClick={onCancel}>Batal</button>
+        <button type="button" className="button button-danger" disabled={loading} onClick={onConfirm}>
+          <LogOut size={15} />{loading ? 'Keluar...' : 'Ya, Keluar'}
+        </button>
+      </div>
+    </div>
+  </div>;
+}
+
 function Toast({ toast, onClose }) {
   useEffect(() => { if (!toast) return undefined; const timer = setTimeout(onClose, 3800); return () => clearTimeout(timer); }, [toast, onClose]);
   if (!toast) return null;
@@ -557,6 +591,8 @@ function InventoryApp({ user, onLogout }) {
   const [toast, setToast] = useState(null);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [loadError, setLoadError] = useState('');
+  const [confirmLogoutOpen, setConfirmLogoutOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
 
   async function refreshData() {
     setLoading(true); setLoadError('');
@@ -625,11 +661,20 @@ function InventoryApp({ user, onLogout }) {
 
   function openSearch() { setPage('search'); }
   function updateStockFromModal(item) { setViewingItem(null); setStockItemId(item.id); setPage('stock'); }
+  async function confirmLogout() {
+    setLoggingOut(true);
+    try {
+      await onLogout();
+    } finally {
+      setLoggingOut(false);
+      setConfirmLogoutOpen(false);
+    }
+  }
 
   return <div className="app-shell">
     <Sidebar page={page} setPage={(next) => { setEditingItem(null); setPage(next); }} mobileOpen={mobileOpen} setMobileOpen={setMobileOpen} />
     <main className="main-area">
-      <Topbar title={pageTitle} setSearchQuery={setSearchQuery} onSearch={openSearch} setMobileOpen={setMobileOpen} alertCount={alertCount} onOpenAlerts={() => setPage('items')} user={user} onLogout={onLogout} />
+      <Topbar title={pageTitle} items={items} setSearchQuery={setSearchQuery} onSearch={openSearch} onView={setViewingItem} setMobileOpen={setMobileOpen} alertCount={alertCount} onOpenAlerts={() => setPage('items')} user={user} onLogout={() => setConfirmLogoutOpen(true)} />
       <div className="page-content">
         {isMockMode() && <div className="demo-banner"><span className="demo-dot" /><strong>MODE DEMO</strong><span>Data tersimpan di browser ini. Integrasi Laravel belum diaktifkan.</span></div>}
         {loadError && <div className="error-banner"><AlertCircle size={16} /><span>{loadError} Pastikan Laravel aktif dan alamat API sudah benar.</span><button onClick={refreshData}>Coba lagi</button></div>}
@@ -645,6 +690,7 @@ function InventoryApp({ user, onLogout }) {
       </div>
     </main>
     <ItemModal item={viewingItem} onClose={() => setViewingItem(null)} onEdit={startEdit} onUpdateStock={updateStockFromModal} />
+    <LogoutConfirmModal open={confirmLogoutOpen} loading={loggingOut} onCancel={() => setConfirmLogoutOpen(false)} onConfirm={confirmLogout} />
     <Toast toast={toast} onClose={() => setToast(null)} />
   </div>;
 }

@@ -550,3 +550,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .excel-preview-stat strong { font-size: 20px; }
   .excel-preview-stat span { font-size: 10px; text-align: left; }
 }
+
+.confirm-modal { max-width: 420px; }
+.confirm-modal-copy { margin: 14px 0 20px; color: #475569; font-size: 13px; line-height: 1.55; }
+.button-danger { background: #dc2626; border-color: #dc2626; color: #ffffff; }
+.button-danger:hover:not(:disabled) { background: #b91c1c; border-color: #b91c1c; }
