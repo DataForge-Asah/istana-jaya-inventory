@@ -105,19 +105,94 @@ function Sidebar({ page, setPage, mobileOpen, setMobileOpen }) {
   </>;
 }
 
-function Topbar({ title, setSearchQuery, onSearch, setMobileOpen, alertCount, onOpenAlerts, user, onLogout }) {
+function Topbar({ title, items = [], setSearchQuery, onSearch, onView, setMobileOpen, alertCount, onOpenAlerts, user, onLogout }) {
   const [query, setQuery] = useState('');
+  const [notifOpen, setNotifOpen] = useState(false);
   const initials = (user?.name || 'Owner').split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
+
+  const alertItems = useMemo(() => {
+    const priority = (item) => {
+      const s = getStatus(item);
+      if (s === 'Habis') return 0;
+      if (s === 'Stok rendah') return 1;
+      if (item.needs_stock_check) return 2;
+      return 3;
+    };
+    return items
+      .filter((item) => getStatus(item) !== 'Tersedia' || item.needs_stock_check)
+      .sort((a, b) => priority(a) - priority(b) || Number(a.stock) - Number(b.stock));
+  }, [items]);
+
+  const outCount = alertItems.filter((item) => getStatus(item) === 'Habis').length;
+  const lowCount = alertItems.filter((item) => getStatus(item) === 'Stok rendah').length;
+  const checkOnlyCount = alertItems.filter((item) => getStatus(item) === 'Tersedia' && item.needs_stock_check).length;
+  const totalAlerts = alertItems.length;
+
+  useEffect(() => {
+    if (!notifOpen) return undefined;
+    const onKeyDown = (event) => { if (event.key === 'Escape') setNotifOpen(false); };
+    const onClickOutside = (event) => {
+      if (!event.target.closest('.notification-wrap')) setNotifOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onClickOutside);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onClickOutside);
+    };
+  }, [notifOpen]);
+
   return <header className="topbar">
     <button className="mobile-menu-btn" onClick={() => setMobileOpen(true)} aria-label="Buka menu"><Menu size={20} /></button>
     <div className="topbar-title"><span>TOKO ISTANA JAYA</span><strong>{title}</strong></div>
     <form className="top-search" onSubmit={(event) => { event.preventDefault(); setSearchQuery(query); onSearch(); }}>
       <Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cari nama atau kode barang..." /><kbd>Enter</kbd>
     </form>
-    <button className="icon-button notification-button" aria-label="Lihat barang yang perlu diperiksa" title="Lihat barang yang perlu diperiksa" onClick={onOpenAlerts}>
-      <Bell size={18} />
-      {alertCount > 0 && <span className="notification-count">{alertCount > 99 ? '99+' : alertCount}</span>}
-    </button>
+    <div className="notification-wrap">
+      <button
+        type="button"
+        className={`icon-button notification-button ${notifOpen ? 'active' : ''}`}
+        aria-label="Lihat barang yang perlu diperiksa"
+        aria-expanded={notifOpen}
+        title="Lihat notifikasi stok"
+        onClick={() => setNotifOpen((prev) => !prev)}
+      >
+        <Bell size={18} />
+        {totalAlerts > 0 && <span className="notification-count">{totalAlerts}</span>}
+      </button>
+      {notifOpen && <div className="notification-dropdown" role="dialog" aria-label="Notifikasi stok">
+        <div className="notification-header">
+          <div>
+            <strong>Notifikasi Stok ({totalAlerts})</strong>
+            <span>{outCount} habis · {lowCount} rendah · {checkOnlyCount} perlu dicek</span>
+          </div>
+          <button type="button" className="top-search-clear" aria-label="Tutup notifikasi" onClick={() => setNotifOpen(false)}><X size={15} /></button>
+        </div>
+        {alertItems.length ? <>
+          <div className="notification-list">
+            {alertItems.map((item) => <button
+              key={item.id}
+              type="button"
+              className="notification-item"
+              onClick={() => { setNotifOpen(false); onView(item); }}
+            >
+              <div className="notification-item-copy">
+                <strong>{item.name}</strong>
+                <span>{item.code} · {item.category || 'Tanpa kategori'} · Stok: {item.stock} {item.unit}</span>
+              </div>
+              <StatusBadge item={item} />
+            </button>)}
+          </div>
+          <button
+            type="button"
+            className="live-search-all"
+            onClick={() => { setNotifOpen(false); onOpenAlerts(); }}
+          >
+            Lihat semua di Daftar Barang ({alertItems.length}) <ChevronRight size={14} />
+          </button>
+        </> : <div className="live-search-empty">Semua stok dalam kondisi aman.</div>}
+      </div>}
+    </div>
     <div className="profile-chip">
       <div className="avatar">{initials}</div>
       <div className="profile-copy"><strong>{user?.name || 'Pemilik Toko'}</strong><span>Owner</span></div>
