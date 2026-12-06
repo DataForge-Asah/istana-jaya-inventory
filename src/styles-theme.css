@@ -216,7 +216,23 @@ button { -webkit-tap-highlight-color: transparent; }
   color: #52647e;
   font-size: 12px;
 }
-.table-footer { min-height: 60px; color: #71829b; font-size: 12px; }
+.table-footer { min-height: 60px; color: #71829b; font-size: 12px; gap: 12px; flex-wrap: wrap; }
+.table-footer-meta { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.page-size-control { display: inline-flex; align-items: center; gap: 6px; color: #52647e; font-size: 12px; }
+.page-size-control select {
+  height: 30px;
+  padding: 0 26px 0 9px;
+  border: 1px solid #dce5f0;
+  border-radius: 7px;
+  background-color: #ffffff;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%237d8490' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  appearance: none;
+  color: #334155;
+  font-size: 12px;
+  cursor: pointer;
+}
 .pagination { gap: 5px; }
 .pagination button { width: 32px; height: 32px; border-color: #dce5f0; border-radius: 7px; font-size: 12px; }
 .pagination button.current { background: #2563eb; border-color: #2563eb; }

@@ -200,7 +200,7 @@ function ItemsPage({ items, onView, onEdit, setPage, isDemo }) {
   const [category, setCategory] = useState('Semua kategori');
   const [status, setStatus] = useState('Semua status');
   const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = 8;
+  const [pageSizeOption, setPageSizeOption] = useState('10');
   const categories = [...new Set(items.map((item) => item.category).filter(Boolean))];
   const filtered = items.filter((item) => {
     const matchesQuery = matchesItem(item, query);
@@ -208,10 +208,12 @@ function ItemsPage({ items, onView, onEdit, setPage, isDemo }) {
     const matchesStatus = status === 'Semua status' || getStatus(item) === status;
     return matchesQuery && matchesCategory && matchesStatus;
   });
-  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const pageStart = Math.max(1, Math.min(currentPage - 2, pageCount - 4));
+  const effectivePageSize = pageSizeOption === 'all' ? Math.max(1, filtered.length) : Number(pageSizeOption);
+  const pageCount = Math.max(1, Math.ceil(filtered.length / effectivePageSize));
+  const safePage = Math.min(currentPage, pageCount);
+  const pageStart = Math.max(1, Math.min(safePage - 2, pageCount - 4));
   const pageNumbers = Array.from({ length: Math.min(5, pageCount) }, (_, index) => pageStart + index);
-  const visibleItems = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const visibleItems = filtered.slice((safePage - 1) * effectivePageSize, safePage * effectivePageSize);
   const low = items.filter((item) => getStatus(item) === 'Stok rendah').length;
   const out = items.filter((item) => getStatus(item) === 'Habis').length;
   return <>
@@ -226,11 +228,28 @@ function ItemsPage({ items, onView, onEdit, setPage, isDemo }) {
       </div>
       <ItemTable items={visibleItems} onView={onView} onEdit={onEdit} />
       <div className="table-footer">
-        <span>Menampilkan {filtered.length ? (currentPage - 1) * pageSize + 1 : 0}–{Math.min(currentPage * pageSize, filtered.length)} dari {filtered.length} item{isDemo ? ' · Data ilustrasi' : ''}</span>
+        <div className="table-footer-meta">
+          <span>Menampilkan {filtered.length ? (safePage - 1) * effectivePageSize + 1 : 0}–{Math.min(safePage * effectivePageSize, filtered.length)} dari {filtered.length} item{isDemo ? ' · Data ilustrasi' : ''}</span>
+          <label className="page-size-control">
+            <span>Tampilkan</span>
+            <select
+              value={pageSizeOption}
+              onChange={(e) => { setPageSizeOption(e.target.value); setCurrentPage(1); }}
+              aria-label="Jumlah barang per halaman"
+            >
+              <option value="10">10</option>
+              <option value="25">25</option>
+              <option value="50">50</option>
+              <option value="100">100</option>
+              <option value="200">200</option>
+              <option value="all">Semua</option>
+            </select>
+          </label>
+        </div>
         <div className="pagination">
-          <button aria-label="Halaman sebelumnya" disabled={currentPage === 1} onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}><ChevronLeft size={15} /></button>
-          {pageNumbers.map((pageNumber) => <button key={pageNumber} className={currentPage === pageNumber ? 'current' : ''} onClick={() => setCurrentPage(pageNumber)}>{pageNumber}</button>)}
-          <button aria-label="Halaman berikutnya" disabled={currentPage >= pageCount} onClick={() => setCurrentPage((page) => Math.min(pageCount, page + 1))}><ChevronRight size={15} /></button>
+          <button aria-label="Halaman sebelumnya" disabled={safePage === 1} onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}><ChevronLeft size={15} /></button>
+          {pageNumbers.map((pageNumber) => <button key={pageNumber} className={safePage === pageNumber ? 'current' : ''} onClick={() => setCurrentPage(pageNumber)}>{pageNumber}</button>)}
+          <button aria-label="Halaman berikutnya" disabled={safePage >= pageCount} onClick={() => setCurrentPage((page) => Math.min(pageCount, page + 1))}><ChevronRight size={15} /></button>
         </div>
       </div>
     </section>
