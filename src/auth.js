@@ -123,7 +123,11 @@ export async function updateOwnerProfile({
       email: email.trim(),
     });
     setDemoUser(updated);
-    return updated;
+    return {
+      user: updated,
+      requiresRelogin: false,
+      message: 'Profil demo berhasil diperbarui.',
+    };
   }
 
   const body = {
@@ -143,5 +147,17 @@ export async function updateOwnerProfile({
     body: JSON.stringify(body),
   });
 
-  return assertOwner(unwrapUser(payload));
+  const updatedUser = assertOwner(unwrapUser(payload));
+
+  if (password) {
+    clearAuthToken();
+  }
+
+  return {
+    user: updatedUser,
+    requiresRelogin: Boolean(password),
+    message: payload?.message || (password
+      ? 'Profil dan password berhasil diperbarui. Silakan login kembali.'
+      : 'Profil berhasil diperbarui.'),
+  };
 }

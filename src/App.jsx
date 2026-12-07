@@ -5,7 +5,7 @@ import {
   CircleHelp, ClipboardList, Download, Eye, EyeOff, FileSpreadsheet, Filter, LayoutDashboard, LockKeyhole,
   LogOut, Menu, Package, Pencil, Plus, RefreshCw, Search, ShieldCheck, Sparkles, Upload, X, XCircle,
 } from 'lucide-react';
-import { createItem, getActivities, getCategories, getItems, importItems, isMockMode, suggestItem, updateItem, updateStock } from './api';
+import { createItem, getActivities, getCategories, getItems, importItems, isMockMode, setUnauthorizedHandler, suggestItem, updateItem, updateStock } from './api';
 import { loginOwner, logoutOwner, restoreOwnerSession, updateOwnerProfile } from './auth';
 import { exportInventoryExcel, readExcelInventory } from './excel';
 
@@ -668,7 +668,7 @@ function ProfileModal({ open, user, onClose, onSaved }) {
 
     setSaving(true);
     try {
-      const updatedUser = await updateOwnerProfile({
+      const result = await updateOwnerProfile({
         name,
         username,
         email,
@@ -676,7 +676,7 @@ function ProfileModal({ open, user, onClose, onSaved }) {
         password: newPassword,
         password_confirmation: confirmPassword,
       });
-      onSaved(updatedUser, Boolean(newPassword));
+      onSaved(result);
       onClose();
     } catch (err) {
       setError(err.message || 'Gagal memperbarui profil.');
@@ -766,7 +766,7 @@ function Toast({ toast, onClose }) {
   return <div className={`toast ${toast.type === 'error' ? 'toast-error' : 'toast-success'}`}>{toast.type === 'error' ? <AlertCircle size={17} /> : <CheckCircle2 size={17} />}<span>{toast.message}</span><button onClick={onClose}><X size={15} /></button></div>;
 }
 
-function InventoryApp({ user, onUserUpdated, onLogout }) {
+function InventoryApp({ user, onUserUpdated, onRequireRelogin, onLogout }) {
   const [items, setItems] = useState([]);
   const [activities, setActivities] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -884,9 +884,17 @@ function InventoryApp({ user, onUserUpdated, onLogout }) {
       open={profileOpen}
       user={user}
       onClose={() => setProfileOpen(false)}
-      onSaved={(updatedUser, passwordChanged) => {
-        onUserUpdated(updatedUser);
-        showToast(passwordChanged ? 'Profil dan password berhasil diperbarui.' : 'Profil berhasil diperbarui.');
+      onSaved={(result) => {
+        if (result?.requiresRelogin) {
+          if (typeof onRequireRelogin === 'function') {
+            onRequireRelogin(result.message || 'Password berhasil diperbarui. Silakan login kembali.');
+          } else {
+            onLogout();
+          }
+          return;
+        }
+        onUserUpdated(result.user);
+        showToast(result?.message || 'Profil berhasil diperbarui.');
       }}
     />
     <LogoutConfirmModal open={confirmLogoutOpen} loading={loggingOut} onCancel={() => setConfirmLogoutOpen(false)} onConfirm={confirmLogout} />
@@ -894,7 +902,7 @@ function InventoryApp({ user, onUserUpdated, onLogout }) {
   </div>;
 }
 
-function LoginPage({ onLogin }) {
+function LoginPage({ onLogin, notice = '' }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -954,6 +962,8 @@ function LoginPage({ onLogin }) {
          
         </div>
 
+        {notice && <div className="login-notice"><CheckCircle2 size={16} /><span>{notice}</span></div>}
+
         <form className="login-form" onSubmit={submit}>
           <label className="login-field">
             <span>Username atau email</span>
@@ -977,6 +987,15 @@ function LoginPage({ onLogin }) {
 export default function App() {
   const [user, setUser] = useState(null);
   const [checkingSession, setCheckingSession] = useState(true);
+  const [authNotice, setAuthNotice] = useState('');
+
+  useEffect(() => {
+    setUnauthorizedHandler((message) => {
+      setUser(null);
+      setAuthNotice(message || 'Sesi login sudah berakhir. Silakan masuk kembali.');
+    });
+    return () => setUnauthorizedHandler(null);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -987,19 +1006,26 @@ export default function App() {
   }, []);
 
   async function handleLogin(credentials) {
+    setAuthNotice('');
     const loggedInUser = await loginOwner(credentials);
     setUser(loggedInUser);
   }
 
   async function handleLogout() {
     await logoutOwner();
+    setAuthNotice('');
     setUser(null);
+  }
+
+  function handleRequireRelogin(message) {
+    setUser(null);
+    setAuthNotice(message || 'Password berhasil diperbarui. Silakan login kembali.');
   }
 
   if (checkingSession) {
     return <div className="auth-loading"><div className="spinner" /><span>Memeriksa sesi pemilik...</span></div>;
   }
 
-  if (!user) return <LoginPage onLogin={handleLogin} />;
-  return <InventoryApp user={user} onUserUpdated={setUser} onLogout={handleLogout} />;
+  if (!user) return <LoginPage onLogin={handleLogin} notice={authNotice} />;
+  return <InventoryApp user={user} onUserUpdated={setUser} onRequireRelogin={handleRequireRelogin} onLogout={handleLogout} />;
 }

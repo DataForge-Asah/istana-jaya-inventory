@@ -1,11 +1,23 @@
 import { categories as mockCategories, initialItems, initialActivities } from './mockData';
-import { getAuthToken } from './session';
+import { clearAuthToken, getAuthToken } from './session';
 
 // Backend mode is the default so inventory changes are persisted in Laravel, not only in this browser.
 const USE_MOCK = import.meta.env.VITE_USE_MOCK_DATA === 'true';
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/$/, '');
 const ITEMS_KEY = 'istana-jaya-items-v2';
 const ACTIVITIES_KEY = 'istana-jaya-activities-v2';
+const PUBLIC_PATHS = new Set(['/health', '/auth/login']);
+
+let unauthorizedHandler = null;
+
+export function setUnauthorizedHandler(handler) {
+  unauthorizedHandler = typeof handler === 'function' ? handler : null;
+}
+
+function isPublicPath(path) {
+  const cleanPath = String(path || '').split('?')[0].replace(/\/$/, '') || '/';
+  return PUBLIC_PATHS.has(cleanPath);
+}
 
 function readStore(key, fallback) {
   try {
@@ -27,13 +39,19 @@ function seedMockData() {
 
 export async function request(path, options = {}) {
   const { skipAuth = false, headers: suppliedHeaders = {}, ...fetchOptions } = options;
+  const publicEndpoint = skipAuth || isPublicPath(path);
   const headers = {
     Accept: 'application/json',
     ...(fetchOptions.body ? { 'Content-Type': 'application/json' } : {}),
     ...suppliedHeaders,
   };
-  const token = !skipAuth ? getAuthToken() : null;
-  if (token) headers.Authorization = `Bearer ${token}`;
+
+  if (!publicEndpoint) {
+    const token = getAuthToken();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+  }
 
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...fetchOptions,
@@ -48,10 +66,33 @@ export async function request(path, options = {}) {
     const validationMessages = payload?.errors
       ? Object.entries(payload.errors).map(([field, messages]) => `${field}: ${[].concat(messages).join(', ')}`).join(' ')
       : '';
-    const message = response.status === 401
-      ? 'Sesi login sudah berakhir atau tidak valid. Silakan masuk kembali sebelum mengimpor Excel.'
-      : validationMessages || payload?.message || `Permintaan API gagal (${response.status})`;
-    throw new Error(message);
+
+    let message = validationMessages || payload?.message || `Permintaan API gagal (${response.status})`;
+
+    if (response.status === 401) {
+      if (publicEndpoint) {
+        message = payload?.message || 'Kredensial tidak valid.';
+      } else {
+        message = 'Sesi login sudah berakhir atau tidak valid. Silakan masuk kembali.';
+        clearAuthToken();
+        if (unauthorizedHandler) unauthorizedHandler(message);
+      }
+    } else if (response.status === 403) {
+      message = payload?.message || 'Anda tidak memiliki izin untuk mengakses fitur ini.';
+      if (!publicEndpoint && /dinonaktifkan/i.test(message)) {
+        clearAuthToken();
+        if (unauthorizedHandler) unauthorizedHandler(message);
+      }
+    } else if (response.status === 429) {
+      const retryAfter = Number(response.headers.get('Retry-After'));
+      message = Number.isFinite(retryAfter) && retryAfter > 0
+        ? `Terlalu banyak permintaan. Silakan coba lagi dalam ${retryAfter} detik.`
+        : (payload?.message || 'Terlalu banyak permintaan. Mohon tunggu sebentar lalu coba lagi.');
+    }
+
+    const error = new Error(message);
+    error.status = response.status;
+    throw error;
   }
   return payload;
 }

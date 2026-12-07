@@ -616,3 +616,17 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .profile-modal-form { margin-top: 16px; display: flex; flex-direction: column; gap: 16px; }
 .profile-modal-section { padding-top: 14px; border-top: 1px solid #e5ebf3; }
 .profile-modal-section-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; font-size: 13px; color: #1e293b; }
+
+.login-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid #bfdbfe;
+  border-radius: 9px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 12px;
+  line-height: 1.45;
+}
