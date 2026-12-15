@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Activity, AlertCircle, AlertTriangle, ArrowDownRight, ArrowLeft, ArrowRight, ArrowUpRight,
-  Bell, Boxes, Check, CheckCircle2, ChevronLeft, ChevronRight,
+  Bell, Boxes, Camera, Check, CheckCircle2, ChevronLeft, ChevronRight,
   CircleHelp, ClipboardList, Download, Eye, EyeOff, FileSpreadsheet, Filter, LayoutDashboard, LockKeyhole,
   LogOut, Menu, Package, Pencil, Plus, RefreshCw, Search, ShieldCheck, Sparkles, Upload, X, XCircle,
 } from 'lucide-react';
 import { createItem, getActivities, getCategories, getItems, importItems, isMockMode, setUnauthorizedHandler, suggestItem, updateItem, updateStock } from './api';
 import { loginOwner, logoutOwner, restoreOwnerSession, updateOwnerProfile } from './auth';
 import { exportInventoryExcel, readExcelInventory } from './excel';
+import ReceiptScannerPage from './receipt/ReceiptScannerPage';
 
 const emptyForm = {
   code: '', name: '', category: '', category_id: '', stock: '', price: '0', unit: 'pcs', min_stock: '5',
@@ -81,6 +82,7 @@ function Sidebar({ page, setPage, mobileOpen, setMobileOpen }) {
     { id: 'items', label: 'Daftar Barang', icon: Boxes },
     { id: 'add', label: 'Tambah Barang', icon: Plus },
     { id: 'stock', label: 'Update Stok', icon: RefreshCw },
+    { id: 'receipt', label: 'Scan Faktur', icon: Camera },
     { id: 'excel', label: 'Sinkronisasi Excel', icon: FileSpreadsheet },
   ];
   const activePage = page === 'search' ? 'items' : page;
@@ -798,7 +800,7 @@ function InventoryApp({ user, onUserUpdated, onRequireRelogin, onLogout }) {
 
   useEffect(() => { refreshData(); }, []);
 
-  const pageTitle = useMemo(() => ({ dashboard: 'Dashboard', items: 'Daftar Barang', add: editingItem ? 'Edit Barang' : 'Tambah Barang', stock: 'Update Stok', search: 'Cari Barang', excel: 'Sinkronisasi Excel' }[page] || 'Dashboard'), [page, editingItem]);
+  const pageTitle = useMemo(() => ({ dashboard: 'Dashboard', items: 'Daftar Barang', add: editingItem ? 'Edit Barang' : 'Tambah Barang', stock: 'Update Stok', receipt: 'Scan Faktur', search: 'Cari Barang', excel: 'Sinkronisasi Excel' }[page] || 'Dashboard'), [page, editingItem]);
   const alertCount = items.filter((item) => getStatus(item) !== 'Tersedia' || item.needs_stock_check).length;
   const showToast = (message, type = 'success') => setToast({ message, type });
 
@@ -873,6 +875,7 @@ function InventoryApp({ user, onUserUpdated, onRequireRelogin, onLogout }) {
           {page === 'items' && <ItemsPage items={items} onView={setViewingItem} onEdit={startEdit} setPage={setPage} isDemo={isMockMode()} />}
           {page === 'add' && <ItemForm key={editingItem?.id || 'new-item'} editingItem={editingItem} onSave={saveItem} onCancel={() => { setEditingItem(null); setPage('items'); }} saving={saving} onSuggest={runSuggestion} categories={categories} />}
           {page === 'stock' && <StockPage items={items} onSave={saveStock} saving={saving} initialItemId={stockItemId} setPage={setPage} />}
+          {page === 'receipt' && <ReceiptScannerPage items={items} categories={categories} onRefreshInventory={refreshData} onDoneNavigate={() => setPage('items')} PageHeading={PageHeading} />}
           {page === 'search' && <SearchPage items={items} query={searchQuery} setQuery={setSearchQuery} onView={setViewingItem} onEdit={startEdit} setPage={setPage} />}
           {page === 'excel' && <ExcelSyncPage items={items} onImport={applyExcelImport} saving={saving} />}
         </>}

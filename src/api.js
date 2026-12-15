@@ -92,6 +92,7 @@ export async function request(path, options = {}) {
 
     const error = new Error(message);
     error.status = response.status;
+    error.code = payload?.code || null;
     throw error;
   }
   return payload;
@@ -468,5 +469,233 @@ export async function suggestItem(data) {
     category_id: matchedCategory.id,
     description: data.description || `${data.name || 'Produk ini'} merupakan barang inventaris toko. Periksa kembali saran sebelum disimpan.`,
     source: 'demo',
+  };
+}
+
+const DEMO_RECEIPTS_KEY = 'istana-jaya-receipts-v1';
+
+function receiptHashKey(supplier, invoiceNumber) {
+  const normInv = String(invoiceNumber || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!normInv) return '';
+  const normSup = String(supplier || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return `${normSup}|${normInv}`;
+}
+
+export async function extractReceipt({ image_base64 = null, mime = null, text = '' }) {
+  if (!USE_MOCK) {
+    const payload = await request('/ai/extract-receipt', {
+      method: 'POST',
+      body: JSON.stringify({
+        image_base64: image_base64 || null,
+        mime: mime || null,
+        text: text || '',
+      }),
+    });
+    const raw = payload?.data || payload;
+    const rawItems = Array.isArray(raw?.items) ? raw.items : [];
+    const docType = ['pembelian_supplier', 'penjualan', 'tidak_jelas'].includes(raw?.doc_type)
+      ? raw.doc_type
+      : 'tidak_jelas';
+    const receiptOrigin = raw?.receipt_origin || (
+      docType === 'penjualan'
+        ? 'dalam_toko'
+        : docType === 'pembelian_supplier'
+          ? 'luar_toko'
+          : 'tidak_jelas'
+    );
+    const stockDirection = raw?.stock_direction || (
+      docType === 'penjualan'
+        ? 'OUT'
+        : docType === 'pembelian_supplier'
+          ? 'IN'
+          : 'UNKNOWN'
+    );
+    const normalizedItems = rawItems.map((it) => ({
+      name: String(it?.name || '').trim(),
+      model_code: String(it?.model_code || '').trim(),
+      category: String(it?.category || '').trim(),
+      qty: Number(it?.qty || 0),
+      unit: String(it?.unit || '').trim() || 'PCS',
+      unit_price: Number(it?.unit_price || 0),
+      discount_percent: Number(it?.discount_percent || 0),
+      line_total: Number(it?.line_total || 0),
+      handwritten_note: String(it?.handwritten_note || '').trim(),
+      uncertain: Boolean(it?.uncertain),
+    }));
+    const totalQty = raw?.total_qty !== undefined
+      ? Number(raw.total_qty)
+      : normalizedItems.reduce((sum, it) => sum + Number(it.qty || 0), 0);
+
+    return {
+      doc_type: docType,
+      receipt_origin: receiptOrigin,
+      stock_direction: stockDirection,
+      supplier: String(raw?.supplier || '').trim(),
+      invoice_number: String(raw?.invoice_number || '').trim(),
+      date: String(raw?.date || '').trim(),
+      printed_total: Number(raw?.printed_total || 0),
+      total_qty: totalQty,
+      model_name: raw?.model_name || null,
+      items: normalizedItems,
+    };
+  }
+
+  // Mock fallback for local demo without backend
+  const lines = String(text || '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const items = lines.length
+    ? lines.map((line) => ({
+      name: line,
+      model_code: '',
+      category: '',
+      qty: 1,
+      unit: 'PCS',
+      unit_price: 0,
+      discount_percent: 0,
+      line_total: 0,
+      handwritten_note: '',
+      uncertain: false,
+    }))
+    : [{
+      name: 'BOLA LAMPU STARLUX EXO 5 W',
+      model_code: '5W',
+      category: 'Bola Lampu',
+      qty: 5,
+      unit: 'PCS',
+      unit_price: 15000,
+      discount_percent: 0,
+      line_total: 75000,
+      handwritten_note: '',
+      uncertain: false,
+    }];
+
+  return {
+    doc_type: 'pembelian_supplier',
+    receipt_origin: 'luar_toko',
+    stock_direction: 'IN',
+    supplier: 'Supplier Demo',
+    invoice_number: 'DEMO-001',
+    date: new Date().toISOString().slice(0, 10),
+    printed_total: 0,
+    total_qty: items.reduce((sum, it) => sum + Number(it.qty || 0), 0),
+    items,
+  };
+}
+
+export async function checkDuplicateReceipt(supplier, invoiceNumber) {
+  const key = receiptHashKey(supplier, invoiceNumber);
+  if (!key) return false;
+
+  if (!USE_MOCK) {
+    try {
+      const q = new URLSearchParams({
+        supplier: String(supplier || ''),
+        invoice_number: String(invoiceNumber || ''),
+      });
+      const payload = await request(`/receipts/exists?${q.toString()}`);
+      return Boolean(payload?.data?.exists ?? payload?.exists);
+    } catch {
+      return false;
+    }
+  }
+
+  const saved = readStore(DEMO_RECEIPTS_KEY, []);
+  return saved.includes(key);
+}
+
+export async function receiveReceiptStock(payload) {
+  if (!USE_MOCK) {
+    const res = await request('/stock/receive', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    return res?.data || res;
+  }
+
+  seedMockData();
+  const savedReceipts = readStore(DEMO_RECEIPTS_KEY, []);
+  const key = receiptHashKey(payload.supplier, payload.invoice_number);
+  if (key && savedReceipts.includes(key) && !payload.force) {
+    const err = new Error('Faktur ini sudah pernah disimpan.');
+    err.status = 409;
+    err.code = 'DUPLICATE_RECEIPT';
+    throw err;
+  }
+
+  const direction = String(payload.direction || '').toUpperCase() === 'OUT' || payload.doc_type === 'penjualan'
+    ? 'OUT'
+    : 'IN';
+  const items = readStore(ITEMS_KEY, initialItems);
+  let updated = 0;
+  let created = 0;
+  let totalQty = 0;
+
+  for (const line of payload.lines || []) {
+    const qty = Number(line.qty || 0);
+    totalQty += qty;
+
+    if (line.action === 'match') {
+      const idx = items.findIndex((it) => it.code === line.kode);
+      if (idx >= 0) {
+        const currentStock = Number(items[idx].stock || 0);
+        if (direction === 'OUT' && qty > currentStock) {
+          throw new Error(`Stok ${items[idx].name} tidak mencukupi (tersedia ${currentStock}, diminta ${qty}).`);
+        }
+        items[idx] = {
+          ...items[idx],
+          stock: direction === 'OUT' ? currentStock - qty : currentStock + qty,
+          updated_at: new Date().toISOString(),
+        };
+        updated += 1;
+      }
+    } else if (direction === 'IN') {
+      const nextCode = String(9001 + items.length + created).padStart(8, '0');
+      items.unshift({
+        id: String(Date.now() + created),
+        code: nextCode,
+        name: line.name,
+        category: line.category,
+        category_id: line.category_id || '',
+        dept: '',
+        barcode: '',
+        stock: qty,
+        price: Number(line.selling_price || 0),
+        original_stock: null,
+        needs_stock_check: false,
+        unit: String(line.unit || 'pcs').toLowerCase(),
+        min_stock: 5,
+        location: '',
+        description: '',
+        updated_at: new Date().toISOString(),
+        is_active: true,
+      });
+      created += 1;
+    }
+  }
+
+  writeStore(ITEMS_KEY, items);
+  if (key && !savedReceipts.includes(key)) {
+    writeStore(DEMO_RECEIPTS_KEY, [...savedReceipts, key]);
+  }
+  addActivity({
+    type: direction === 'OUT' ? 'out' : 'in',
+    item: direction === 'OUT' ? 'Struk Keluar Toko' : 'Faktur Masuk Toko',
+    quantity: totalQty,
+    unit: 'unit',
+    time: 'Baru saja',
+    note: direction === 'OUT'
+      ? `${updated} barang dikurangi stoknya`
+      : `${updated} stok ditambah, ${created} barang baru`,
+  });
+
+  return {
+    direction,
+    doc_type: direction === 'OUT' ? 'penjualan' : 'pembelian_supplier',
+    updated,
+    created,
+    total: (payload.lines || []).length,
+    total_qty: totalQty,
   };
 }
