@@ -540,3 +540,279 @@ export function exportInventoryExcel(items) {
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+export function exportInventoryTemplateExcel() {
+  const sampleRows = [
+    {
+      code: '00001001',
+      name: 'Contoh Lampu LED 12W Putih',
+      category: 'Bola Lampu',
+      dept: 'LP',
+      barcode: '8990100658053',
+      price: 25000,
+      stock: 20,
+      original_stock: 20,
+      unit: 'pcs',
+      min_stock: 5,
+      location: 'Rak A-01',
+      description: 'Contoh baris — silakan hapus atau ganti dengan data barang Anda.',
+      needs_stock_check: false,
+      is_active: true,
+    },
+    {
+      code: '00001002',
+      name: 'Contoh Cat Tembok 5kg Putih',
+      category: 'Cat',
+      dept: 'BB',
+      barcode: '8990100658099',
+      price: 125000,
+      stock: 10,
+      original_stock: 10,
+      unit: 'pcs',
+      min_stock: 3,
+      location: 'Rak B-02',
+      description: 'Contoh baris kedua — pastikan kode terdiri dari 8 digit angka.',
+      needs_stock_check: false,
+      is_active: true,
+    },
+  ];
+  const blob = buildInventoryWorkbook(sampleRows);
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'Template-Import-Istana-Jaya.xlsx';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function exportRestockExcel(rows) {
+  const headers = [
+    'kode_barang',
+    'nama_barang',
+    'kategori',
+    'status',
+    'stok_saat_ini',
+    'batas_minimum',
+    'saran_beli',
+    'satuan',
+    'harga_satuan',
+    'estimasi_biaya',
+  ];
+
+  const sheetRows = [
+    headers,
+    ...rows.map((entry) => [
+      String(entry.code || '').padStart(8, '0'),
+      entry.name || '',
+      entry.category || '',
+      entry.status || '',
+      Number(entry.stock ?? 0),
+      Number(entry.min_stock ?? 5),
+      Number(entry.orderQty ?? 0),
+      entry.unit || 'pcs',
+      Number(entry.price ?? 0),
+      Number(entry.estimatedCost ?? 0),
+    ]),
+  ];
+
+  const widths = [15, 36, 18, 14, 14, 15, 14, 10, 16, 18];
+  const colXml = widths.map((width, index) => `<col min="${index + 1}" max="${index + 1}" width="${width}" customWidth="1"/>`).join('');
+
+  const files = {
+    '[Content_Types].xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,
+    '_rels/.rels': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    'xl/workbook.xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Rekomendasi Restok" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
+    'xl/styles.xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="&quot;Rp&quot; #,##0"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/><color rgb="FF1F2937"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1E293B"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFE2E8F0"/></left><right style="thin"><color rgb="FFE2E8F0"/></right><top style="thin"><color rgb="FFE2E8F0"/></top><bottom style="thin"><color rgb="FFE2E8F0"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf><xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/><xf numFmtId="3" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`,
+    'xl/worksheets/sheet1.xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:J${sheetRows.length}"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="20"/><cols>${colXml}</cols><sheetData>${sheetRows.map((row, rowIndex) => {
+      const cells = row.map((value, colIndex) => {
+        const numeric = rowIndex > 0 && [4, 5, 6, 8, 9].includes(colIndex);
+        if (value === null || value === undefined || value === '') return '';
+        const colLetter = String.fromCharCode(65 + colIndex);
+        const ref = `${colLetter}${rowIndex + 1}`;
+        if (numeric && Number.isFinite(Number(value))) {
+          const style = [8, 9].includes(colIndex) ? ' s="2"' : ' s="3"';
+          return `<c r="${ref}"${style}><v>${Number(value)}</v></c>`;
+        }
+        const style = rowIndex === 0 ? ' s="1"' : '';
+        return `<c r="${ref}" t="inlineStr"${style}><is><t xml:space="preserve">${xmlEscape(value)}</t></is></c>`;
+      }).join('');
+      return `<row r="${rowIndex + 1}"${rowIndex === 0 ? ' ht="30" customHeight="1"' : ''}>${cells}</row>`;
+    }).join('')}</sheetData><autoFilter ref="A1:J${sheetRows.length}"/></worksheet>`,
+  };
+
+  const blob = zipStore(files);
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `Istana-Jaya-Rekomendasi-Restok-${new Date().toISOString().slice(0, 10)}.xlsx`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function exportStockLogsExcel(logs) {
+  const headers = [
+    'waktu',
+    'kode_barang',
+    'nama_barang',
+    'jenis',
+    'perubahan',
+    'stok_sebelum',
+    'stok_sesudah',
+    'satuan',
+    'catatan',
+    'oleh',
+  ];
+
+  const sheetRows = [
+    headers,
+    ...logs.map((log) => [
+      log.time || '',
+      log.product_code || '',
+      log.item || '',
+      log.change_type || (log.type === 'out' ? 'OUT' : 'IN'),
+      Number(log.qty_change ?? (log.type === 'out' ? -Number(log.quantity || 0) : Number(log.quantity || 0))),
+      log.qty_before !== null && log.qty_before !== undefined ? Number(log.qty_before) : '',
+      log.qty_after !== null && log.qty_after !== undefined ? Number(log.qty_after) : '',
+      log.unit || 'pcs',
+      log.note || '',
+      log.user_name || 'Sistem',
+    ]),
+  ];
+
+  const widths = [20, 15, 34, 12, 13, 14, 14, 10, 34, 18];
+  const colXml = widths.map((width, index) => `<col min="${index + 1}" max="${index + 1}" width="${width}" customWidth="1"/>`).join('');
+
+  const files = {
+    '[Content_Types].xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,
+    '_rels/.rels': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    'xl/workbook.xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Riwayat Stok" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
+    'xl/styles.xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/><color rgb="FF1F2937"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1E293B"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFE2E8F0"/></left><right style="thin"><color rgb="FFE2E8F0"/></right><top style="thin"><color rgb="FFE2E8F0"/></top><bottom style="thin"><color rgb="FFE2E8F0"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf><xf numFmtId="3" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/><xf numFmtId="3" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`,
+    'xl/worksheets/sheet1.xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:J${sheetRows.length}"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="20"/><cols>${colXml}</cols><sheetData>${sheetRows.map((row, rowIndex) => {
+      const cells = row.map((value, colIndex) => {
+        const numeric = rowIndex > 0 && [4, 5, 6].includes(colIndex);
+        if (value === null || value === undefined || value === '') return '';
+        const colLetter = String.fromCharCode(65 + colIndex);
+        const ref = `${colLetter}${rowIndex + 1}`;
+        if (numeric && Number.isFinite(Number(value))) {
+          return `<c r="${ref}" s="3"><v>${Number(value)}</v></c>`;
+        }
+        const style = rowIndex === 0 ? ' s="1"' : '';
+        return `<c r="${ref}" t="inlineStr"${style}><is><t xml:space="preserve">${xmlEscape(value)}</t></is></c>`;
+      }).join('');
+      return `<row r="${rowIndex + 1}"${rowIndex === 0 ? ' ht="30" customHeight="1"' : ''}>${cells}</row>`;
+    }).join('')}</sheetData><autoFilter ref="A1:J${sheetRows.length}"/></worksheet>`,
+  };
+
+  const blob = zipStore(files);
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `Istana-Jaya-Riwayat-Stok-${new Date().toISOString().slice(0, 10)}.xlsx`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+export function exportStockLogsPdf(logs, { dateFrom = '', dateTo = '', changeType = 'ALL' } = {}) {
+  const totalIn = logs
+    .filter((l) => Number(l.qty_change ?? 0) > 0)
+    .reduce((sum, l) => sum + Math.abs(Number(l.qty_change ?? 0)), 0);
+  const totalOut = logs
+    .filter((l) => Number(l.qty_change ?? 0) < 0)
+    .reduce((sum, l) => sum + Math.abs(Number(l.qty_change ?? 0)), 0);
+  const periodLabel = dateFrom || dateTo
+    ? `${dateFrom || 'Awal'} s/d ${dateTo || 'Sekarang'}`
+    : 'Semua periode';
+  const typeLabel = changeType === 'IN' ? 'Stok Masuk (IN)' : changeType === 'OUT' ? 'Stok Keluar (OUT)' : 'Semua jenis mutasi';
+  const printedAt = new Intl.DateTimeFormat('id-ID', {
+    day: '2-digit', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit',
+  }).format(new Date());
+
+  const rowsHtml = logs.map((log, index) => {
+    const signed = Number(log.qty_change ?? 0);
+    const signPrefix = signed > 0 ? '+' : signed < 0 ? '−' : '';
+    const flow = log.qty_before !== null && log.qty_after !== null
+      ? `${log.qty_before} → ${log.qty_after} ${log.unit}`
+      : '—';
+    return `<tr>
+      <td style="text-align:center">${index + 1}</td>
+      <td>${escapeHtml(log.time)}</td>
+      <td><strong>${escapeHtml(log.item)}</strong>${log.product_code ? `<br/><small style="color:#64748b">${escapeHtml(log.product_code)}</small>` : ''}</td>
+      <td>${escapeHtml(log.change_type || (signed < 0 ? 'OUT' : 'IN'))}</td>
+      <td style="text-align:right;font-weight:600;color:${signed < 0 ? '#b91c1c' : '#15803d'}">${signPrefix}${Math.abs(signed)} ${escapeHtml(log.unit)}</td>
+      <td style="text-align:right">${escapeHtml(flow)}</td>
+      <td>${escapeHtml(log.note || '—')}</td>
+      <td>${escapeHtml(log.user_name || 'Sistem')}</td>
+    </tr>`;
+  }).join('');
+
+  const html = `<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <title>Rekap Riwayat Stok — Toko Istana Jaya</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 24px; }
+    h1 { margin: 0 0 4px; font-size: 20px; }
+    .meta { color: #475569; font-size: 12px; margin-bottom: 16px; }
+    .summary { display: flex; gap: 12px; margin-bottom: 16px; }
+    .card { flex: 1; border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px 12px; }
+    .card span { display: block; font-size: 11px; color: #64748b; }
+    .card strong { font-size: 16px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { border: 1px solid #cbd5e1; padding: 7px 8px; vertical-align: top; text-align: left; }
+    th { background: #1e293b; color: #fff; font-weight: 600; }
+    tr:nth-child(even) td { background: #f8fafc; }
+    @media print { body { margin: 10mm; } }
+  </style>
+</head>
+<body>
+  <h1>Rekap Riwayat Stok — Toko Istana Jaya</h1>
+  <div class="meta">Periode: <strong>${escapeHtml(periodLabel)}</strong> · Filter: <strong>${escapeHtml(typeLabel)}</strong> · Dicetak: ${escapeHtml(printedAt)}</div>
+  <div class="summary">
+    <div class="card"><span>Total Transaksi</span><strong>${logs.length} catatan</strong></div>
+    <div class="card"><span>Total Stok Masuk</span><strong style="color:#15803d">+${totalIn.toLocaleString('id-ID')} unit</strong></div>
+    <div class="card"><span>Total Stok Keluar</span><strong style="color:#b91c1c">−${totalOut.toLocaleString('id-ID')} unit</strong></div>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:32px;text-align:center">#</th>
+        <th>Waktu</th>
+        <th>Barang</th>
+        <th>Jenis</th>
+        <th style="text-align:right">Perubahan</th>
+        <th style="text-align:right">Stok</th>
+        <th>Catatan</th>
+        <th>Oleh</th>
+      </tr>
+    </thead>
+    <tbody>${rowsHtml}</tbody>
+  </table>
+  <script>window.onload = function() { window.print(); };</script>
+</body>
+</html>`;
+
+  const win = window.open('', '_blank', 'width=1024,height=768');
+  if (!win) {
+    throw new Error('Popup diblokir browser. Izinkan popup untuk mencetak / menyimpan PDF.');
+  }
+  win.document.open();
+  win.document.write(html);
+  win.document.close();
+}

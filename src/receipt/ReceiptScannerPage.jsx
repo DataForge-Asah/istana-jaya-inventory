@@ -4,7 +4,7 @@ import { extractReceipt } from '../api';
 import ReviewItems from './ReviewItems';
 import { prepareFromDataUrl, prepareFromFile, rotateImage } from './imageUtils';
 
-export default function ReceiptScannerPage({ items, categories, onRefreshInventory, onDoneNavigate, PageHeading }) {
+export default function ReceiptScannerPage({ items, categories, onRefreshInventory, onDoneNavigate, PageHeading, embedded = false }) {
   const [stage, setStage] = useState('capture');
   const [image, setImage] = useState(null);
   const [receiptText, setReceiptText] = useState('');
@@ -117,11 +117,13 @@ export default function ReceiptScannerPage({ items, categories, onRefreshInvento
 
   return (
     <>
-      <PageHeading
-        eyebrow="AI VISION / KALKULASI STRUK"
-        title="Scan Struk & Faktur ke Stok"
-        subtitle="AI otomatis mendeteksi asal struk: jika dari toko maka stok berkurang (−OUT), jika dari supplier luar toko maka stok bertambah (+IN)."
-      />
+      {!embedded && PageHeading && (
+        <PageHeading
+          eyebrow="AI VISION / KALKULASI STRUK"
+          title="Scan Struk & Faktur ke Stok"
+          subtitle="AI otomatis mendeteksi asal struk: jika dari toko maka stok berkurang (−OUT), jika dari supplier luar toko maka stok bertambah (+IN)."
+        />
+      )}
 
       {stage === 'capture' && (
         <div className="form-layout">

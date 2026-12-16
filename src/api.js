@@ -182,10 +182,10 @@ function toBackendProduct(data, { includeStock = true } = {}) {
 
 function normalizeActivity(raw) {
   const product = raw.product || {};
-  const changeType = String(raw.type || raw.change_type || 'IN').toLowerCase();
+  const rawChangeType = String(raw.change_type || raw.type || 'IN').toUpperCase();
+  const changeType = rawChangeType.toLowerCase();
   const signedChange = Number(raw.qty_change ?? raw.quantity ?? 0);
   const quantity = Math.abs(signedChange);
-  const createdAt = raw.created_at || raw.time;
   let time = raw.time || 'Waktu tidak tersedia';
   if (raw.created_at) {
     const date = new Date(raw.created_at);
@@ -201,10 +201,18 @@ function normalizeActivity(raw) {
     : (changeType === 'out' ? 'out' : 'in');
   return {
     id: String(raw.id),
+    product_id: raw.product_id ? String(raw.product_id) : (product.id ? String(product.id) : null),
+    product_code: raw.product_code || product.kode_barang || product.code || '',
     type: activityType,
+    change_type: ['IN', 'OUT', 'OPNAME'].includes(rawChangeType) ? rawChangeType : (activityType === 'out' ? 'OUT' : 'IN'),
+    qty_before: raw.qty_before !== undefined && raw.qty_before !== null ? Number(raw.qty_before) : null,
+    qty_change: signedChange,
+    qty_after: raw.qty_after !== undefined && raw.qty_after !== null ? Number(raw.qty_after) : null,
     item: raw.item || product.nama_barang || product.name || raw.product_name || 'Barang',
     quantity,
     unit: raw.unit || product.satuan || product.unit || 'pcs',
+    user_name: raw.user_name || raw.user?.name || raw.user?.username || null,
+    created_at: raw.created_at || null,
     time,
     note: raw.note || (changeType === 'opname' ? 'Penyesuaian stok fisik' : changeType === 'out' ? 'Stok keluar' : 'Stok masuk'),
   };
@@ -212,7 +220,7 @@ function normalizeActivity(raw) {
 
 function addActivity(activity) {
   const activities = readStore(ACTIVITIES_KEY, initialActivities);
-  writeStore(ACTIVITIES_KEY, [{ id: String(Date.now()), ...activity }, ...activities].slice(0, 30));
+  writeStore(ACTIVITIES_KEY, [{ id: String(Date.now()), created_at: new Date().toISOString(), ...activity }, ...activities].slice(0, 60));
 }
 
 export function isMockMode() {
@@ -249,7 +257,21 @@ export async function createItem(data) {
     updated_at: new Date().toISOString(),
   };
   writeStore(ITEMS_KEY, [item, ...items]);
-  addActivity({ type: 'in', item: item.name, quantity: item.stock, unit: item.unit, time: 'Baru saja', note: 'Barang baru ditambahkan' });
+  addActivity({
+    type: 'in',
+    change_type: 'IN',
+    product_id: item.id,
+    product_code: item.code,
+    qty_before: 0,
+    qty_change: Number(item.stock),
+    qty_after: Number(item.stock),
+    item: item.name,
+    quantity: item.stock,
+    unit: item.unit,
+    user_name: 'Owner (Demo)',
+    time: 'Baru saja',
+    note: 'Barang baru ditambahkan',
+  });
   return item;
 }
 
@@ -371,11 +393,13 @@ export async function importItems(rows) {
 }
 
 export async function updateStock(id, type, quantity, note = '') {
+  const changeType = type === 'opname' ? 'OPNAME' : (type === 'in' ? 'IN' : 'OUT');
+
   if (!USE_MOCK) {
     const payload = await request(`/products/${id}/stock`, {
       method: 'POST',
       body: JSON.stringify({
-        change_type: type === 'in' ? 'IN' : 'OUT',
+        change_type: changeType,
         amount: Number(quantity),
         note,
       }),
@@ -395,11 +419,39 @@ export async function updateStock(id, type, quantity, note = '') {
   const items = readStore(ITEMS_KEY, initialItems);
   const current = items.find((item) => item.id === String(id));
   if (!current) throw new Error('Barang tidak ditemukan.');
-  const nextStock = type === 'in' ? current.stock + Number(quantity) : current.stock - Number(quantity);
+  const amount = Number(quantity);
+  const nextStock = type === 'opname'
+    ? amount
+    : (type === 'in' ? current.stock + amount : current.stock - amount);
   if (nextStock < 0) throw new Error('Stok tidak boleh kurang dari nol.');
-  const updated = { ...current, stock: nextStock, updated_at: new Date().toISOString() };
+  const updated = {
+    ...current,
+    stock: nextStock,
+    needs_stock_check: type === 'opname' ? false : current.needs_stock_check,
+    updated_at: new Date().toISOString(),
+  };
   writeStore(ITEMS_KEY, items.map((item) => item.id === String(id) ? updated : item));
-  addActivity({ type, item: current.name, quantity: Number(quantity), unit: current.unit, time: 'Baru saja', note: note || (type === 'in' ? 'Stok masuk' : 'Stok keluar') });
+
+  const diff = nextStock - current.stock;
+  const activityType = diff < 0 ? 'out' : 'in';
+  const defaultNote = type === 'opname'
+    ? 'Penyesuaian stok fisik (Opname)'
+    : (type === 'in' ? 'Stok masuk' : 'Stok keluar');
+  addActivity({
+    type: activityType,
+    change_type: changeType,
+    product_id: current.id,
+    product_code: current.code,
+    qty_before: current.stock,
+    qty_change: diff,
+    qty_after: nextStock,
+    item: current.name,
+    quantity: type === 'opname' ? Math.abs(diff) : amount,
+    unit: current.unit,
+    user_name: 'Owner (Demo)',
+    time: 'Baru saja',
+    note: note || defaultNote,
+  });
   return updated;
 }
 
@@ -409,7 +461,191 @@ export async function getActivities() {
     return unwrapCollection(payload).map(normalizeActivity);
   }
   seedMockData();
-  return readStore(ACTIVITIES_KEY, initialActivities);
+  return readStore(ACTIVITIES_KEY, initialActivities).map(normalizeActivity);
+}
+
+export async function getStockLogs({ productId = '', changeType = '', dateFrom = '', dateTo = '', page = 1, perPage = 25 } = {}) {
+  if (!USE_MOCK) {
+    const params = new URLSearchParams();
+    if (productId) params.set('product_id', String(productId));
+    if (changeType && changeType !== 'ALL') params.set('change_type', String(changeType).toUpperCase());
+    if (dateFrom) params.set('date_from', dateFrom);
+    if (dateTo) params.set('date_to', dateTo);
+    params.set('page', String(page));
+    params.set('per_page', String(perPage));
+    const payload = await request(`/stock-logs?${params.toString()}`);
+    const items = unwrapCollection(payload).map(normalizeActivity);
+    const meta = payload?.meta || {
+      current_page: Number(page) || 1,
+      last_page: 1,
+      per_page: Number(perPage) || 25,
+      total: items.length,
+    };
+    return { items, meta };
+  }
+
+  seedMockData();
+  let logs = readStore(ACTIVITIES_KEY, initialActivities).map(normalizeActivity);
+  if (productId) logs = logs.filter((entry) => String(entry.product_id) === String(productId));
+  if (changeType && changeType !== 'ALL') {
+    const upper = String(changeType).toUpperCase();
+    logs = logs.filter((entry) => entry.change_type === upper);
+  }
+  if (dateFrom) {
+    logs = logs.filter((entry) => !entry.created_at || entry.created_at.slice(0, 10) >= dateFrom);
+  }
+  if (dateTo) {
+    logs = logs.filter((entry) => !entry.created_at || entry.created_at.slice(0, 10) <= dateTo);
+  }
+  const safePerPage = Math.max(1, Number(perPage) || 25);
+  const total = logs.length;
+  const lastPage = Math.max(1, Math.ceil(total / safePerPage));
+  const currentPage = Math.min(Math.max(1, Number(page) || 1), lastPage);
+  const start = (currentPage - 1) * safePerPage;
+  return {
+    items: logs.slice(start, start + safePerPage),
+    meta: { current_page: currentPage, last_page: lastPage, per_page: safePerPage, total },
+  };
+}
+
+export async function getProductStockLogs(productId, { page = 1, perPage = 10 } = {}) {
+  if (!productId) return { items: [], meta: { current_page: 1, last_page: 1, per_page: perPage, total: 0 } };
+  if (!USE_MOCK) {
+    const params = new URLSearchParams({ page: String(page), per_page: String(perPage) });
+    const payload = await request(`/products/${productId}/stock-logs?${params.toString()}`);
+    const items = unwrapCollection(payload).map(normalizeActivity);
+    const meta = payload?.meta || {
+      current_page: Number(page) || 1,
+      last_page: 1,
+      per_page: Number(perPage) || 10,
+      total: items.length,
+    };
+    return { items, meta };
+  }
+
+  seedMockData();
+  const logs = readStore(ACTIVITIES_KEY, initialActivities)
+    .map(normalizeActivity)
+    .filter((entry) => String(entry.product_id) === String(productId));
+  const safePerPage = Math.max(1, Number(perPage) || 10);
+  const total = logs.length;
+  const lastPage = Math.max(1, Math.ceil(total / safePerPage));
+  const currentPage = Math.min(Math.max(1, Number(page) || 1), lastPage);
+  const start = (currentPage - 1) * safePerPage;
+  return {
+    items: logs.slice(start, start + safePerPage),
+    meta: { current_page: currentPage, last_page: lastPage, per_page: safePerPage, total },
+  };
+}
+
+export async function updateStockLog(id, data) {
+  if (!USE_MOCK) {
+    const payload = await request(`/stock-logs/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        change_type: data.change_type,
+        quantity: Number(data.quantity),
+        note: data.note ?? '',
+      }),
+    });
+    const log = payload?.data?.stock_log?.data || payload?.data?.stock_log || payload?.data || payload;
+    return normalizeActivity(log);
+  }
+
+  seedMockData();
+  const logs = readStore(ACTIVITIES_KEY, initialActivities);
+  const target = logs.find((entry) => String(entry.id) === String(id));
+  if (!target) throw new Error('Riwayat stok tidak ditemukan.');
+  const newType = String(data.change_type || target.change_type || 'IN').toUpperCase();
+  const newQty = Math.max(1, Number(data.quantity || target.quantity || 1));
+  const oldSigned = Number(target.qty_change ?? (target.type === 'out' ? -Number(target.quantity || 0) : Number(target.quantity || 0)));
+  const newSigned = newType === 'OUT' ? -newQty : newQty;
+  const delta = newSigned - oldSigned;
+
+  if (target.product_id && delta !== 0) {
+    const items = readStore(ITEMS_KEY, initialItems);
+    const updatedItems = items.map((item) => {
+      if (String(item.id) !== String(target.product_id)) return item;
+      const nextStock = Number(item.stock || 0) + delta;
+      if (nextStock < 0) throw new Error('Perubahan ini membuat stok produk saat ini menjadi negatif.');
+      return { ...item, stock: nextStock, updated_at: new Date().toISOString() };
+    });
+    writeStore(ITEMS_KEY, updatedItems);
+  }
+
+  const updatedLog = {
+    ...target,
+    type: newType === 'OUT' ? 'out' : 'in',
+    change_type: newType,
+    quantity: newQty,
+    qty_change: newSigned,
+    qty_after: target.qty_before !== undefined && target.qty_before !== null
+      ? Math.max(0, Number(target.qty_before) + newSigned)
+      : target.qty_after,
+    note: data.note ?? target.note,
+  };
+  writeStore(ACTIVITIES_KEY, logs.map((entry) => (String(entry.id) === String(id) ? updatedLog : entry)));
+  return normalizeActivity(updatedLog);
+}
+
+export async function deleteStockLog(id) {
+  if (!USE_MOCK) {
+    return request(`/stock-logs/${id}`, { method: 'DELETE' });
+  }
+
+  seedMockData();
+  const logs = readStore(ACTIVITIES_KEY, initialActivities);
+  const target = logs.find((entry) => String(entry.id) === String(id));
+  if (target?.product_id) {
+    const oldSigned = Number(target.qty_change ?? (target.type === 'out' ? -Number(target.quantity || 0) : Number(target.quantity || 0)));
+    const items = readStore(ITEMS_KEY, initialItems).map((item) => {
+      if (String(item.id) !== String(target.product_id)) return item;
+      return { ...item, stock: Math.max(0, Number(item.stock || 0) - oldSigned), updated_at: new Date().toISOString() };
+    });
+    writeStore(ITEMS_KEY, items);
+  }
+  writeStore(ACTIVITIES_KEY, logs.filter((entry) => String(entry.id) !== String(id)));
+  return { deleted_id: id };
+}
+
+export async function getDashboardSummary() {
+  if (!USE_MOCK) {
+    const payload = await request('/dashboard/summary');
+    return payload?.data || payload;
+  }
+
+  seedMockData();
+  const items = readStore(ITEMS_KEY, initialItems);
+  const activeItems = items.filter((item) => item.is_active !== false);
+  const totalStockQty = activeItems.reduce((sum, item) => sum + Number(item.stock || 0), 0);
+  const habisCount = activeItems.filter((item) => Number(item.stock) <= 0).length;
+  const menipisCount = activeItems.filter((item) => Number(item.stock) > 0 && Number(item.stock) <= Number(item.min_stock ?? 5)).length;
+  const amanCount = activeItems.filter((item) => Number(item.stock) > Number(item.min_stock ?? 5)).length;
+  const needsStockCheckCount = activeItems.filter((item) => Boolean(item.needs_stock_check)).length;
+
+  const categories = mockCategories.map((cat) => {
+    const catItems = activeItems.filter((item) => String(item.category_id) === String(cat.id) || item.category === cat.name);
+    return {
+      id: cat.id,
+      code: cat.code,
+      name: cat.name,
+      products_count: catItems.length,
+      total_qty: catItems.reduce((sum, item) => sum + Number(item.stock || 0), 0),
+    };
+  });
+
+  return {
+    total_products: items.length,
+    active_products: activeItems.length,
+    total_stock_qty: totalStockQty,
+    needs_stock_check_count: needsStockCheckCount,
+    stock_status: {
+      AMAN: amanCount,
+      MENIPIS: menipisCount,
+      HABIS: habisCount,
+    },
+    categories,
+  };
 }
 
 export async function suggestItem(data) {
@@ -425,6 +661,12 @@ export async function suggestItem(data) {
       || null;
     const category = matchedCategory?.name || classification?.predicted_category || '';
     const categoryId = matchedCategory?.id || '';
+    const confidenceScore = classification?.confidence_score !== null && classification?.confidence_score !== undefined
+      ? Number(classification.confidence_score)
+      : null;
+    const needsManualReview = classification?.needs_manual_review !== undefined
+      ? Boolean(classification.needs_manual_review)
+      : (confidenceScore !== null ? confidenceScore < 0.6 : false);
 
     // Generate description adalah endpoint terpisah. Jika service Gen AI
     // belum aktif, hasil klasifikasi kategori tetap dapat digunakan.
@@ -450,24 +692,31 @@ export async function suggestItem(data) {
       category_id: categoryId,
       description,
       warning,
-      confidence_score: classification?.confidence_score ?? null,
+      confidence_score: confidenceScore,
+      needs_manual_review: needsManualReview,
       model_name: classification?.model_name || null,
     };
   }
 
   const name = (data.name || '').toLowerCase();
   let category = 'Bola Lampu';
+  let matchedByKeyword = true;
   if (/cat|paint/.test(name)) category = 'Cat';
   else if (/kuas|brush/.test(name)) category = 'Kuas';
   else if (/kran|keran|tap/.test(name)) category = 'Kran Air';
   else if (/meteran|meter/.test(name)) category = 'Meteran';
   else if (/pipa|pipe/.test(name)) category = 'Pipa';
   else if (/lem|glue/.test(name)) category = 'Lem';
+  else if (!/lampu|bulb|led/.test(name)) matchedByKeyword = false;
   const matchedCategory = mockCategories.find((entry) => entry.name === category) || mockCategories[0];
+  const confidenceScore = matchedByKeyword ? 0.89 : 0.48;
   return {
     category: matchedCategory.name,
     category_id: matchedCategory.id,
     description: data.description || `${data.name || 'Produk ini'} merupakan barang inventaris toko. Periksa kembali saran sebelum disimpan.`,
+    confidence_score: confidenceScore,
+    needs_manual_review: confidenceScore < 0.6,
+    model_name: 'demo-classifier',
     source: 'demo',
   };
 }
