@@ -2323,7 +2323,7 @@ function InventoryApp({ user, onUserUpdated, onRequireRelogin, onLogout, theme, 
   </div>;
 }
 
-function LoginPage({ onLogin, notice = '' }) {
+function LoginPage({ onLogin, notice = '', theme = 'light', onToggleTheme }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -2353,52 +2353,72 @@ function LoginPage({ onLogin, notice = '' }) {
     <section className="login-story">
       <div className="login-story-inner">
         <div className="login-wordmark">
-          <span>TOKO ISTANA JAYA</span>
-          <span>INVENTORY MANAGEMENT</span>
+          <div>
+            <span>TOKO ISTANA JAYA</span>
+            <span>INVENTORY MANAGEMENT</span>
+          </div>
         </div>
+
         <div className="login-story-copy">
           <span className="login-kicker">SISTEM OPERASIONAL TOKO</span>
           <h1>Inventaris toko <em>lebih terkendali.</em></h1>
+          <p>Kelola stok barang, pencatatan masuk &amp; keluar, serta rekap laporan toko dalam satu sistem terpusat.</p>
         </div>
-        <div className="login-story-foot">
 
+        <div className="login-story-foot">
           <span>SISTEM INVENTARIS INTERNAL</span>
         </div>
       </div>
-      <div className="login-orb login-orb-one" />
-      <div className="login-orb login-orb-two" />
-      <div className="login-grid-pattern" />
     </section>
 
     <section className="login-panel">
+      {typeof onToggleTheme === 'function' && (
+        <button
+          type="button"
+          className="login-theme-toggle"
+          onClick={onToggleTheme}
+          title={theme === 'dark' ? 'Beralih ke mode terang' : 'Beralih ke mode gelap'}
+          aria-label={theme === 'dark' ? 'Beralih ke mode terang' : 'Beralih ke mode gelap'}
+        >
+          {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+          <span>{theme === 'dark' ? 'Mode Terang' : 'Mode Gelap'}</span>
+        </button>
+      )}
+
       <div className="login-panel-inner">
         <div className="login-mobile-wordmark">
-          <span>TOKO ISTANA JAYA</span>
-          <span>INVENTORY MANAGEMENT</span>
-        </div>
-        <div className="login-heading">
-          <div className="login-icon"><ShieldCheck size={22} /></div>
-          <span className="login-eyebrow">AKSES PEMILIK TOKO</span>
-          <h2>Selamat datang</h2>
-
+          <div>
+            <span>TOKO ISTANA JAYA</span>
+            <span>INVENTORY MANAGEMENT</span>
+          </div>
         </div>
 
-        {notice && <div className="login-notice"><CheckCircle2 size={16} /><span>{notice}</span></div>}
+        <div className="login-card">
+          <div className="login-heading">
+            <div className="login-icon"><ShieldCheck size={22} /></div>
+            <span className="login-eyebrow">AKSES PEMILIK TOKO</span>
+            <h2>Selamat datang</h2>
+            <p>Masuk dengan akun owner untuk mengelola inventaris dan laporan stok.</p>
+          </div>
 
-        <form className="login-form" onSubmit={submit}>
-          <label className="login-field">
-            <span>Username atau email</span>
-            <div className="login-input-wrap"><span className="login-input-prefix">@</span><input autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} placeholder="Masukkan username atau email" required /></div>
-          </label>
-          <label className="login-field">
-            <span>Password</span>
-            <div className="login-input-wrap"><LockKeyhole size={16} /><input autoComplete="current-password" type={showPassword ? 'text' : 'password'} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Masukkan password" required /><button type="button" className="password-toggle" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}>{showPassword ? <EyeOff size={16} /> : <Eye size={16} />}</button></div>
-          </label>
-          {error && <div className="login-error"><AlertCircle size={16} /><span>{error}</span></div>}
-          <button className="login-submit" type="submit" disabled={submitting}>{submitting ? 'Memeriksa akun...' : <>Masuk ke dashboard <ArrowRight size={17} /></>}</button>
-        </form>
+          {notice && <div className="login-notice"><CheckCircle2 size={16} /><span>{notice}</span></div>}
 
-        <div className="login-security-note"><LockKeyhole size={14} /><span>Akses dibatasi untuk akun dengan peran <strong>owner</strong>.</span></div>
+          <form className="login-form" onSubmit={submit}>
+            <label className="login-field">
+              <span>Username atau email</span>
+              <div className="login-input-wrap"><span className="login-input-prefix">@</span><input autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} placeholder="Masukkan username atau email" required /></div>
+            </label>
+            <label className="login-field">
+              <span>Password</span>
+              <div className="login-input-wrap"><LockKeyhole size={16} /><input autoComplete="current-password" type={showPassword ? 'text' : 'password'} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Masukkan password" required /><button type="button" className="password-toggle" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}>{showPassword ? <EyeOff size={16} /> : <Eye size={16} />}</button></div>
+            </label>
+            {error && <div className="login-error"><AlertCircle size={16} /><span>{error}</span></div>}
+            <button className="login-submit" type="submit" disabled={submitting}>{submitting ? 'Memeriksa akun...' : <>Masuk ke dashboard <ArrowRight size={17} /></>}</button>
+          </form>
+
+          <div className="login-security-note"><LockKeyhole size={14} /><span>Akses dibatasi untuk akun dengan peran <strong>owner</strong>.</span></div>
+        </div>
+
         <div className="login-footer">© 2026 Istana Jaya Elektronik · Inventory Management</div>
       </div>
     </section>
@@ -2465,6 +2485,6 @@ export default function App() {
     return <div className="auth-loading"><div className="spinner" /><span>Memeriksa sesi pemilik...</span></div>;
   }
 
-  if (!user) return <LoginPage onLogin={handleLogin} notice={authNotice} />;
+  if (!user) return <LoginPage onLogin={handleLogin} notice={authNotice} theme={theme} onToggleTheme={toggleTheme} />;
   return <InventoryApp user={user} onUserUpdated={setUser} onRequireRelogin={handleRequireRelogin} onLogout={handleLogout} theme={theme} onToggleTheme={toggleTheme} />;
 }
