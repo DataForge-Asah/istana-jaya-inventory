@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity, AlertCircle, AlertTriangle, ArrowDownRight, ArrowLeft, ArrowRight, ArrowUpRight,
+  AlertCircle, AlertTriangle, ArrowDownRight, ArrowLeft, ArrowRight, ArrowUpRight,
   Boxes, Camera, Check, CheckCircle2, ChevronLeft, ChevronRight,
-  CircleHelp, ClipboardList, Download, Eye, EyeOff, FileSpreadsheet, Filter, LayoutDashboard, LockKeyhole,
-  LogOut, Menu, Moon, Package, Pencil, Plus, Printer, QrCode, RefreshCw, Search, ShieldCheck, ShoppingCart, Sparkles, Sun, Trash2, Upload, X, XCircle,
+  ClipboardList, Download, Eye, EyeOff, FileSpreadsheet, Filter, LayoutDashboard, LockKeyhole,
+  LogOut, Menu, Moon, Package, Pencil, Plus, Printer, QrCode, RefreshCw, RotateCcw, Search, ShieldCheck, ShoppingCart, Sparkles, Sun, Trash2, Upload, X, XCircle,
 } from 'lucide-react';
-import { createItem, deleteStockLog, getActivities, getCategories, getItems, getProductStockLogs, getStockLogs, importItems, isMockMode, setUnauthorizedHandler, suggestItem, updateItem, updateStock, updateStockLog } from './api';
+import { createItem, deleteItem, deleteStockLog, forceDeleteProduct, forceDeleteStockLog, getActivities, getBackupItems, getCategories, getItems, getProductStockLogs, getStockLogs, importItems, isMockMode, restoreProduct, restoreStockLog, setUnauthorizedHandler, suggestItem, updateItem, updateStock, updateStockLog } from './api';
 import { loginOwner, logoutOwner, restoreOwnerSession, updateOwnerProfile } from './auth';
-import { exportInventoryTemplateExcel, exportRestockExcel, exportStockLogsExcel, exportStockLogsPdf, readExcelInventory } from './excel';
+import { exportInventoryExcel, exportInventoryTemplateExcel, exportRestockExcel, exportStockLogsExcel, exportStockLogsPdf, readExcelInventory } from './excel';
 import { BarcodeSvg, downloadBarcodePng, generateEan13, printBarcodeLabels } from './BarcodeLabel';
 import BarcodeScannerModal from './BarcodeScannerModal';
 import ReceiptScannerPage from './receipt/ReceiptScannerPage';
@@ -100,6 +100,12 @@ function Sidebar({ page, setPage, mobileOpen, setMobileOpen }) {
         { id: 'restock', label: 'Rekomendasi Restok', icon: ShoppingCart },
       ],
     },
+    {
+      title: 'PEMULIHAN',
+      items: [
+        { id: 'trash', label: 'Recycle Bin', icon: Trash2 },
+      ],
+    },
   ];
   const activePage = page === 'search' ? 'items' : page;
   return <>
@@ -184,19 +190,23 @@ function EmptyState({ title, detail, action }) {
   return <div className="empty-state"><div className="empty-icon"><Package size={23} /></div><strong>{title}</strong><p>{detail}</p>{action}</div>;
 }
 
-function ItemTable({ items, onView, onEdit, compact = false }) {
+function ItemTable({ items, onView, onEdit, onDelete, compact = false }) {
   if (!items.length) return <EmptyState title="Barang belum ditemukan" detail="Coba ubah kata pencarian atau tambahkan barang baru." />;
   return <div className="table-wrap"><table className="data-table">
-    <thead><tr><th>KODE</th><th>NAMA BARANG</th><th>KATEGORI</th><th>HARGA</th><th>STOK</th><th>SATUAN</th><th>STATUS</th>{!compact && <th className="align-right">AKSI</th>}</tr></thead>
+    <thead><tr><th>KODE</th>{!compact && <th>BARCODE</th>}<th>NAMA BARANG</th><th>KATEGORI</th><th>HARGA</th><th>STOK</th><th>SATUAN</th><th>STATUS</th>{!compact && <th className="align-right">AKSI</th>}</tr></thead>
     <tbody>{items.map((item) => <tr key={item.id}>
       <td><span className="code-text">{item.code}</span></td>
+      {!compact && <td><span className="code-text">{item.barcode || '—'}</span></td>}
       <td><button className="item-name-button" onClick={() => onView(item)}>{item.name}</button><span className="mobile-item-sub">{item.category}</span></td>
       <td className="muted-cell">{item.category || '—'}</td>
       <td><strong className="price-cell">{formatCurrency(item.price)}</strong></td>
       <td><strong className="stock-number">{item.stock}</strong></td>
       <td className="muted-cell">{item.unit}</td>
       <td><StatusBadge item={item} /></td>
-      {!compact && <td><div className="table-actions"><button onClick={() => onView(item)} title="Lihat detail">Detail</button><button onClick={() => onEdit(item)} title="Edit barang"><Pencil size={13} /></button></div></td>}
+      {!compact && <td><div className="table-actions">
+        <button type="button" onClick={() => onEdit(item)} title="Edit barang" aria-label="Edit barang"><Pencil size={15} /></button>
+        {onDelete && <button type="button" className="action-danger" onClick={() => onDelete(item)} title="Hapus barang" aria-label="Hapus barang"><Trash2 size={15} /></button>}
+      </div></td>}
     </tr>)}</tbody>
   </table></div>;
 }
@@ -232,7 +242,7 @@ function Dashboard({ items, activities, onView, onEdit, onAdd, setPage }) {
   </>;
 }
 
-function ItemsPage({ items, onView, onEdit, onAdd, isDemo }) {
+function ItemsPage({ items, onView, onEdit, onDelete, onAdd, isDemo }) {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('Semua kategori');
   const [status, setStatus] = useState('Semua status');
@@ -313,7 +323,7 @@ function ItemsPage({ items, onView, onEdit, onAdd, isDemo }) {
         <select value={status} onChange={(e) => { setStatus(e.target.value); setCurrentPage(1); }} aria-label="Filter status"><option>Semua status</option><option>Tersedia</option><option>Stok rendah</option><option>Habis</option><option>Perlu dicek</option></select>
         <button className="button button-quiet" onClick={() => { setQuery(''); setCategory('Semua kategori'); setStatus('Semua status'); setCurrentPage(1); }}><Filter size={15} />Reset</button>
       </div>
-      <ItemTable items={visibleItems} onView={onView} onEdit={onEdit} />
+      <ItemTable items={visibleItems} onView={onView} onEdit={onEdit} onDelete={onDelete} />
       <div className="table-footer">
         <div className="table-footer-meta">
           <span>Menampilkan {filtered.length ? (safePage - 1) * effectivePageSize + 1 : 0}–{Math.min(safePage * effectivePageSize, filtered.length)} dari {filtered.length} item{isDemo ? ' · Data ilustrasi' : ''}</span>
@@ -530,7 +540,6 @@ function ItemFormModal({ open, editingItem, onSave, onCancel, saving, onSuggest,
 }
 
 function StockPage({ items, categories, onSave, onImport, onRefreshInventory, onAdd, saving, initialItemId, initialType = 'in', setPage }) {
-  const [mode, setMode] = useState('manual');
   const [itemId, setItemId] = useState(initialItemId || items[0]?.id || '');
   const [type, setType] = useState(initialType);
   const [quantity, setQuantity] = useState('');
@@ -538,9 +547,33 @@ function StockPage({ items, categories, onSave, onImport, onRefreshInventory, on
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scanNotice, setScanNotice] = useState('');
   const [excelModalOpen, setExcelModalOpen] = useState(false);
+  const [receiptModalOpen, setReceiptModalOpen] = useState(false);
+  const [selectedLogs, setSelectedLogs] = useState([]);
+  const [loadingSelectedLogs, setLoadingSelectedLogs] = useState(false);
   useEffect(() => { if (!items.some((item) => item.id === itemId)) setItemId(items[0]?.id || ''); }, [items, itemId]);
-  useEffect(() => { if (initialItemId) { setItemId(initialItemId); setMode('manual'); } }, [initialItemId]);
+  useEffect(() => { if (initialItemId) setItemId(initialItemId); }, [initialItemId]);
   useEffect(() => { if (initialType) setType(initialType); }, [initialType]);
+  useEffect(() => {
+    if (!itemId) {
+      setSelectedLogs([]);
+      return undefined;
+    }
+    let active = true;
+    setLoadingSelectedLogs(true);
+    getProductStockLogs(itemId, { perPage: 4 })
+      .then((res) => { if (active) setSelectedLogs(res.items || []); })
+      .catch(() => { if (active) setSelectedLogs([]); })
+      .finally(() => { if (active) setLoadingSelectedLogs(false); });
+    return () => { active = false; };
+  }, [itemId, items]);
+  useEffect(() => {
+    if (!receiptModalOpen) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') setReceiptModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [receiptModalOpen]);
 
   function handleBarcodeDetected(code) {
     const cleaned = String(code || '').trim().toLowerCase();
@@ -574,82 +607,126 @@ function StockPage({ items, categories, onSave, onImport, onRefreshInventory, on
     <PageHeading
       eyebrow="PENGELOLAAN PERSEDIAAN"
       title="Perbarui Stok"
-      subtitle={mode === 'receipt'
-        ? 'Scan foto struk atau faktur dengan AI: struk dari toko otomatis mengurangi stok (−OUT), faktur supplier menambah stok (+IN).'
-        : 'Catat penambahan atau pengurangan stok secara manual, lewat barcode, scan faktur AI, atau impor Excel.'}
+      subtitle="Catat penambahan atau pengurangan stok secara manual, lewat barcode, scan struk AI, atau impor Excel."
       action={
-        <button type="button" className="button button-outline" onClick={() => setExcelModalOpen(true)}>
-          <FileSpreadsheet size={16} />Impor Excel
-        </button>
+        <div className="history-export-actions">
+          <button type="button" className="button button-outline" onClick={() => exportInventoryExcel(items)} disabled={!items.length}>
+            <Download size={16} />Ekspor Excel
+          </button>
+          <button type="button" className="button button-outline" onClick={() => setExcelModalOpen(true)}>
+            <FileSpreadsheet size={16} />Impor Excel
+          </button>
+        </div>
       }
     />
-    <div className="stock-mode-tabs" role="tablist" aria-label="Mode pembaruan stok">
-      <button
-        type="button"
-        role="tab"
-        aria-selected={mode === 'manual'}
-        className={`stock-mode-tab ${mode === 'manual' ? 'active' : ''}`}
-        onClick={() => setMode('manual')}
-      >
-        <RefreshCw size={15} />
-        <span>Update Manual / Barcode</span>
-      </button>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={mode === 'receipt'}
-        className={`stock-mode-tab ${mode === 'receipt' ? 'active' : ''}`}
-        onClick={() => setMode('receipt')}
-      >
-        <Camera size={15} />
-        <span>Scan Faktur / Struk (AI)</span>
-      </button>
-    </div>
 
-    {mode === 'receipt' ? (
-      <ReceiptScannerPage
-        items={items}
-        categories={categories}
-        onRefreshInventory={onRefreshInventory}
-        onDoneNavigate={() => setPage('items')}
-        embedded
-      />
-    ) : !items.length ? <section className="panel"><EmptyState title="Belum ada barang di inventaris" detail="Tambahkan barang terlebih dahulu sebelum melakukan pembaruan stok." action={<button className="button button-primary" onClick={onAdd}><Plus size={15} />Tambah Barang</button>} /></section> : <div className="stock-layout">
-      <form className="panel stock-form" onSubmit={submit}>
-        <div className="panel-heading"><div><h2>Perubahan stok</h2><p>Pilih barang, jenis transaksi, dan jumlah stok.</p></div><button type="button" className="button button-outline" onClick={() => setScannerOpen(true)}><QrCode size={15} />Scan Barcode</button></div>
-        {scanNotice && <div className="scan-notice">{scanNotice}</div>}
-        <label className="form-field"><span>Barang dipilih *</span><select required value={itemId} onChange={(e) => setItemId(e.target.value)}>{items.map((item) => <option key={item.id} value={item.id}>{item.code} — {item.name}{item.needs_stock_check ? ' (Perlu dicek)' : ''}</option>)}</select></label>
-        {selected && <div className="selected-stock"><div className="product-initial">{selected.name.slice(0, 1).toUpperCase()}</div><div><strong>{selected.name}</strong><span>{selected.code} · {selected.category}{selected.needs_stock_check ? ' · Perlu dicek' : ''}</span></div><div className="selected-stock-value"><strong>{selected.stock}</strong><span>{selected.unit} saat ini</span></div></div>}
-        <div className="form-field">
-          <span>Jenis perubahan *</span>
-          <div className="stock-type-toggle">
-            <button type="button" className={type === 'in' ? 'selected-in' : ''} onClick={() => setType('in')}><ArrowDownRight size={16} />Tambah stok</button>
-            <button type="button" className={type === 'out' ? 'selected-out' : ''} onClick={() => setType('out')}><ArrowUpRight size={16} />Kurangi stok</button>
+    {!items.length ? <section className="panel"><EmptyState title="Belum ada barang di inventaris" detail="Tambahkan barang terlebih dahulu sebelum melakukan pembaruan stok." action={<button className="button button-primary" onClick={onAdd}><Plus size={15} />Tambah Barang</button>} /></section> : (
+      <div className="stock-layout">
+        <form className="panel stock-form" onSubmit={submit}>
+          <div className="panel-heading">
+            <div><h2>Perubahan stok</h2><p>Pilih barang, jenis transaksi, dan jumlah stok.</p></div>
+            <div className="history-export-actions">
+              <button type="button" className="button button-outline" onClick={() => setReceiptModalOpen(true)}><Camera size={15} />Scan Struk (AI)</button>
+              <button type="button" className="button button-outline" onClick={() => setScannerOpen(true)}><QrCode size={15} />Scan Barcode</button>
+            </div>
           </div>
-        </div>
-        <div className="form-grid stock-fields">
-          <label className="form-field">
-            <span>Jumlah perubahan *</span>
-            <input type="number" min="1" step="1" required value={quantity} onChange={(e) => setQuantity(e.target.value)} placeholder="Contoh: 10" />
-          </label>
-          <label className="form-field">
-            <span>Catatan</span>
-            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Alasan perubahan" />
-          </label>
-        </div>
-        {type === 'out' && nextStock < 0 && hasQtyInput && <div className="inline-error"><AlertCircle size={15} />Jumlah pengurangan melebihi stok yang tersedia.</div>}
-        <div className="form-actions"><button className="button button-primary" type="submit" disabled={invalidSubmit}>{saving ? 'Menyimpan...' : 'Simpan Perubahan'}</button><button className="button button-outline" type="button" onClick={() => { setQuantity(''); setNote(''); }}>Batal</button></div>
-      </form>
-      <aside className="panel preview-panel"><div className="panel-heading"><div><h2>Preview perubahan</h2><p>Periksa jumlah sebelum disimpan.</p></div><ClipboardList size={18} className="heading-muted-icon" /></div>
-        <div className="preview-row"><span>Stok sebelumnya</span><strong>{selected ? `${selected.stock} ${selected.unit}` : '—'}</strong></div>
-        <div className={`preview-row ${diff > 0 ? 'preview-positive' : diff < 0 ? 'preview-negative' : ''}`}>
-          <span>{type === 'in' ? 'Penambahan' : 'Pengurangan'}</span>
-          <strong>{hasQtyInput ? `${type === 'in' ? '+' : '−'}${amount} ${selected?.unit || ''}` : '—'}</strong>
-        </div>
-        <div className="preview-total"><span>Stok terbaru</span><strong>{selected && hasQtyInput ? `${Math.max(0, nextStock)} ${selected.unit}` : selected ? `${selected.stock} ${selected.unit}` : '—'}</strong></div>
-        <div className="preview-hint"><CheckCircle2 size={15} />Stok akan diperbarui setelah perubahan disimpan.</div>
-      </aside>
-    </div>}
+          {scanNotice && <div className="scan-notice">{scanNotice}</div>}
+          <label className="form-field"><span>Barang dipilih *</span><select required value={itemId} onChange={(e) => setItemId(e.target.value)}>{items.map((item) => <option key={item.id} value={item.id}>{item.code} — {item.name}{item.needs_stock_check ? ' (Perlu dicek)' : ''}</option>)}</select></label>
+          {selected && <div className="selected-stock"><div className="product-initial">{selected.name.slice(0, 1).toUpperCase()}</div><div><strong>{selected.name}</strong><span>{selected.code} · {selected.category}{selected.needs_stock_check ? ' · Perlu dicek' : ''}</span></div><div className="selected-stock-value"><strong>{selected.stock}</strong><span>{selected.unit} saat ini</span></div></div>}
+          <div className="form-field">
+            <span>Jenis perubahan *</span>
+            <div className="stock-type-toggle">
+              <button type="button" className={type === 'in' ? 'selected-in' : ''} onClick={() => setType('in')}><ArrowDownRight size={16} />Tambah stok</button>
+              <button type="button" className={type === 'out' ? 'selected-out' : ''} onClick={() => setType('out')}><ArrowUpRight size={16} />Kurangi stok</button>
+            </div>
+          </div>
+          <div className="form-grid stock-fields">
+            <label className="form-field">
+              <span>Jumlah perubahan *</span>
+              <input type="number" min="1" step="1" required value={quantity} onChange={(e) => setQuantity(e.target.value)} placeholder="Contoh: 10" />
+            </label>
+            <label className="form-field">
+              <span>Catatan</span>
+              <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Alasan perubahan" />
+            </label>
+          </div>
+          {type === 'out' && nextStock < 0 && hasQtyInput && <div className="inline-error"><AlertCircle size={15} />Jumlah pengurangan melebihi stok yang tersedia.</div>}
+
+          <div className="form-actions"><button className="button button-primary" type="submit" disabled={invalidSubmit}>{saving ? 'Menyimpan...' : 'Simpan Perubahan'}</button><button className="button button-outline" type="button" onClick={() => { setQuantity(''); setNote(''); }}>Batal</button></div>
+        </form>
+
+        <aside className="panel stock-detail-panel">
+          <div className="panel-heading">
+            <div><h2>Info Barang Terpilih</h2><p>Preview stok, detail &amp; riwayat mutasi barang ini.</p></div>
+            {selected && <StatusBadge item={selected} />}
+          </div>
+          {selected ? (
+            <>
+              <div className="stock-inline-preview stock-detail-preview">
+                <div className="stock-inline-preview-item">
+                  <span>Stok sebelumnya</span>
+                  <strong>{`${selected.stock} ${selected.unit}`}</strong>
+                </div>
+                <div className={`stock-inline-preview-item ${diff > 0 ? 'preview-positive' : diff < 0 ? 'preview-negative' : ''}`}>
+                  <span>{type === 'in' ? 'Penambahan' : 'Pengurangan'}</span>
+                  <strong>{hasQtyInput ? `${type === 'in' ? '+' : '−'}${amount} ${selected.unit}` : '—'}</strong>
+                </div>
+                <div className="stock-inline-preview-item is-total">
+                  <span>Stok terbaru</span>
+                  <strong>{hasQtyInput ? `${Math.max(0, nextStock)} ${selected.unit}` : `${selected.stock} ${selected.unit}`}</strong>
+                </div>
+              </div>
+
+              <div className="stock-detail-grid">
+                <div><span>Lokasi Rak</span><strong>{selected.location || 'Belum diatur'}</strong></div>
+                <div><span>Harga Satuan</span><strong>{formatCurrency(selected.price)}</strong></div>
+                <div><span>Batas Minimum</span><strong>{selected.min_stock ?? 5} {selected.unit}</strong></div>
+                <div><span>Barcode</span><strong className="code-text">{selected.barcode || '—'}</strong></div>
+              </div>
+
+              <div className="stock-detail-logs">
+                <div className="detail-history-header">
+                  <span>4 Mutasi Terakhir</span>
+                  <button type="button" className="text-link" onClick={() => setPage('history')}>Semua log <ChevronRight size={14} /></button>
+                </div>
+                {loadingSelectedLogs ? (
+                  <p className="detail-history-empty">Memuat riwayat barang...</p>
+                ) : selectedLogs.length === 0 ? (
+                  <p className="detail-history-empty">Belum ada riwayat perubahan stok untuk barang ini.</p>
+                ) : (
+                  <div className="detail-history-list">
+                    {selectedLogs.map((log) => {
+                      const signed = Number(log.qty_change ?? 0);
+                      const signPrefix = signed > 0 ? '+' : signed < 0 ? '−' : '';
+                      const changeClass = signed > 0 ? 'positive' : signed < 0 ? 'negative' : '';
+                      return (
+                        <div className="detail-history-row" key={log.id}>
+                          <div className="detail-history-left">
+                            <ChangeTypeBadge changeType={log.change_type} />
+                            <div>
+                              <strong>{log.note || 'Perubahan stok'}</strong>
+                              <span>{log.time}</span>
+                            </div>
+                          </div>
+                          <div className="detail-history-right">
+                            <b className={changeClass}>{signPrefix}{Math.abs(signed)} {log.unit}</b>
+                            {log.qty_before !== null && log.qty_after !== null && (
+                              <span>{log.qty_before} → {log.qty_after}</span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </>
+          ) : (
+            <EmptyState title="Belum ada barang dipilih" detail="Pilih barang di form untuk melihat detail dan riwayatnya." />
+          )}
+        </aside>
+      </div>
+    )}
     <BarcodeScannerModal
       open={scannerOpen}
       onClose={() => setScannerOpen(false)}
@@ -663,6 +740,34 @@ function StockPage({ items, categories, onSave, onImport, onRefreshInventory, on
       onImport={onImport}
       saving={saving}
     />
+    {receiptModalOpen && (
+      <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setReceiptModalOpen(false); }}>
+        <div className="detail-modal receipt-modal" role="dialog" aria-modal="true">
+          <div className="modal-header excel-modal-header">
+            <div className="excel-modal-title-wrap">
+              <div className="excel-modal-icon">
+                <Camera size={20} />
+              </div>
+              <div>
+                <h2>Scan Struk / Faktur (AI)</h2>
+                <p className="excel-modal-subtitle">Struk dari toko otomatis mengurangi stok (−OUT), faktur supplier menambah stok (+IN).</p>
+              </div>
+            </div>
+            <button type="button" className="icon-button" onClick={() => setReceiptModalOpen(false)} aria-label="Tutup"><X size={18} /></button>
+          </div>
+          <ReceiptScannerPage
+            items={items}
+            categories={categories}
+            onRefreshInventory={onRefreshInventory}
+            onDoneNavigate={() => {
+              setReceiptModalOpen(false);
+              setPage('items');
+            }}
+            embedded
+          />
+        </div>
+      </div>
+    )}
   </>;
 }
 
@@ -1536,6 +1641,237 @@ function StockHistoryPage({ items, onView, onRefreshInventory, showToast }) {
   </>;
 }
 
+function TrashPage({ onRestored, showToast }) {
+  const [tab, setTab] = useState('products');
+  const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState('');
+  const [data, setData] = useState({ products: [], stock_logs: [] });
+
+  async function loadTrash() {
+    setLoading(true);
+    try {
+      const res = await getBackupItems();
+      const nextProducts = res.products || [];
+      const nextLogs = res.stock_logs || [];
+      setData({
+        products: nextProducts,
+        stock_logs: nextLogs,
+      });
+      if (nextProducts.length === 0 && nextLogs.length > 0) {
+        setTab('stock_logs');
+      }
+    } catch (err) {
+      showToast(err.message || 'Gagal memuat tempat sampah.', 'error');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => { loadTrash(); }, []);
+
+  async function handleRestoreProduct(item) {
+    setBusyId(`p-${item.id}`);
+    try {
+      await restoreProduct(item.id);
+      await loadTrash();
+      await onRestored();
+      showToast(`Barang "${item.name}" berhasil dipulihkan.`);
+    } catch (err) {
+      showToast(err.message || 'Gagal memulihkan barang.', 'error');
+    } finally {
+      setBusyId('');
+    }
+  }
+
+  async function handleForceDeleteProduct(item) {
+    setBusyId(`pf-${item.id}`);
+    try {
+      await forceDeleteProduct(item.id);
+      await loadTrash();
+      showToast(`Barang "${item.name}" dihapus permanen.`);
+    } catch (err) {
+      showToast(err.message || 'Gagal menghapus permanen.', 'error');
+    } finally {
+      setBusyId('');
+    }
+  }
+
+  async function handleRestoreLog(log) {
+    setBusyId(`l-${log.id}`);
+    try {
+      await restoreStockLog(log.id);
+      await loadTrash();
+      await onRestored();
+      showToast(`Riwayat stok "${log.item}" berhasil dipulihkan.`);
+    } catch (err) {
+      showToast(err.message || 'Gagal memulihkan riwayat stok.', 'error');
+    } finally {
+      setBusyId('');
+    }
+  }
+
+  async function handleForceDeleteLog(log) {
+    setBusyId(`lf-${log.id}`);
+    try {
+      await forceDeleteStockLog(log.id);
+      await loadTrash();
+      showToast('Riwayat stok dihapus permanen.');
+    } catch (err) {
+      showToast(err.message || 'Gagal menghapus permanen.', 'error');
+    } finally {
+      setBusyId('');
+    }
+  }
+
+  return <>
+    <PageHeading
+      eyebrow="PEMULIHAN DATA"
+      title="Recycle Bin"
+      subtitle="Data yang dihapus ditampung sementara di sini dan akan otomatis terhapus permanen setelah 30 hari."
+      action={
+        <button type="button" className="button button-outline" disabled={loading} onClick={loadTrash}>
+          <RefreshCw size={15} />Muat Ulang
+        </button>
+      }
+    />
+
+    <div className="trash-category-grid" role="tablist" aria-label="Kategori Recycle Bin">
+      <button
+        type="button"
+        role="tab"
+        aria-selected={tab === 'products'}
+        className={`trash-category-card ${tab === 'products' ? 'active' : ''}`}
+        onClick={() => setTab('products')}
+      >
+        <div className="trash-category-icon is-blue"><Boxes size={20} /></div>
+        <div className="trash-category-copy">
+          <span>Barang Terhapus</span>
+          <strong>{data.products.length} item</strong>
+          <small>Produk yang dipindahkan sementara</small>
+        </div>
+        <span className="trash-category-count">{data.products.length}</span>
+      </button>
+
+      <button
+        type="button"
+        role="tab"
+        aria-selected={tab === 'stock_logs'}
+        className={`trash-category-card ${tab === 'stock_logs' ? 'active' : ''}`}
+        onClick={() => setTab('stock_logs')}
+      >
+        <div className="trash-category-icon is-amber"><ClipboardList size={20} /></div>
+        <div className="trash-category-copy">
+          <span>Riwayat Stok Terhapus</span>
+          <strong>{data.stock_logs.length} catatan</strong>
+          <small>Log mutasi masuk &amp; keluar yang dihapus</small>
+        </div>
+        <span className="trash-category-count">{data.stock_logs.length}</span>
+      </button>
+    </div>
+
+    <section className="panel history-panel">
+      <div className="panel-heading">
+        <div>
+          <h2>{tab === 'products' ? 'Barang di Recycle Bin' : 'Riwayat Stok di Recycle Bin'}</h2>
+          <p>{tab === 'products' ? 'Pulihkan barang ke Daftar Barang atau hapus permanen.' : 'Pulihkan riwayat stok (stok produk otomatis disesuaikan) atau hapus permanen.'}</p>
+        </div>
+      </div>
+
+      {loading ? (
+        <div className="empty-state"><h3>Memuat Recycle Bin...</h3><p>Mengambil data yang terhapus.</p></div>
+      ) : tab === 'products' ? (
+        data.products.length === 0 ? (
+          <div className="trash-empty-box">
+            <div className="trash-empty-icon"><Trash2 size={26} /></div>
+            <strong>Recycle Bin Barang Masih Kosong</strong>
+            <p>Saat admin menghapus barang dari Daftar Barang, datanya akan ditampung di sini selama 30 hari sebelum terhapus permanen.</p>
+          </div>
+        ) : (
+          <div className="backup-list">
+            {data.products.map((item) => (
+              <div className="backup-row" key={item.id}>
+                <div className="backup-row-left">
+                  <div className="product-initial">{item.name.slice(0, 1).toUpperCase()}</div>
+                  <div className="backup-row-info">
+                    <strong>{item.name}</strong>
+                    <span>{item.code} · {item.category || 'Tanpa kategori'} · Stok: {item.stock} {item.unit}</span>
+                    <small>Dihapus: {item.deleted_label} · <em className="trash-days-pill">Sisa {item.remaining_days ?? 30} hari</em></small>
+                  </div>
+                </div>
+                <div className="backup-row-actions">
+                  <button
+                    type="button"
+                    className="button button-outline button-small"
+                    disabled={Boolean(busyId)}
+                    onClick={() => handleRestoreProduct(item)}
+                  >
+                    <RotateCcw size={14} />{busyId === `p-${item.id}` ? 'Memulihkan...' : 'Pulihkan'}
+                  </button>
+                  <button
+                    type="button"
+                    className="button button-danger button-small"
+                    disabled={Boolean(busyId)}
+                    onClick={() => handleForceDeleteProduct(item)}
+                    title="Hapus permanen"
+                  >
+                    <Trash2 size={14} />Hapus Permanen
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )
+      ) : data.stock_logs.length === 0 ? (
+        <div className="trash-empty-box">
+          <div className="trash-empty-icon"><ClipboardList size={26} /></div>
+          <strong>Recycle Bin Riwayat Stok Masih Kosong</strong>
+          <p>Saat admin menghapus catatan di Riwayat Stok, datanya akan ditampung di sini selama 30 hari sebelum terhapus permanen.</p>
+        </div>
+      ) : (
+        <div className="backup-list">
+          {data.stock_logs.map((log) => {
+            const signed = Number(log.qty_change ?? 0);
+            const signPrefix = signed > 0 ? '+' : signed < 0 ? '−' : '';
+            return (
+              <div className="backup-row" key={log.id}>
+                <div className="backup-row-left">
+                  <div className={`activity-icon ${signed < 0 ? 'activity-out' : 'activity-in'}`}>
+                    {signed < 0 ? <ArrowUpRight size={16} /> : <ArrowDownRight size={16} />}
+                  </div>
+                  <div className="backup-row-info">
+                    <strong>{log.item} ({signPrefix}{Math.abs(signed)} {log.unit})</strong>
+                    <span>{log.change_type} · {log.note || 'Tanpa catatan'}</span>
+                    <small>Dihapus: {log.deleted_label} · <em className="trash-days-pill">Sisa {log.remaining_days ?? 30} hari</em></small>
+                  </div>
+                </div>
+                <div className="backup-row-actions">
+                  <button
+                    type="button"
+                    className="button button-outline button-small"
+                    disabled={Boolean(busyId)}
+                    onClick={() => handleRestoreLog(log)}
+                  >
+                    <RotateCcw size={14} />{busyId === `l-${log.id}` ? 'Memulihkan...' : 'Pulihkan'}
+                  </button>
+                  <button
+                    type="button"
+                    className="button button-danger button-small"
+                    disabled={Boolean(busyId)}
+                    onClick={() => handleForceDeleteLog(log)}
+                    title="Hapus permanen"
+                  >
+                    <Trash2 size={14} />Hapus Permanen
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  </>;
+}
+
 function ItemModal({ item, onClose, onEdit, onUpdateStock }) {
   const [logs, setLogs] = useState([]);
   const [loadingLogs, setLoadingLogs] = useState(false);
@@ -1805,6 +2141,8 @@ function InventoryApp({ user, onUserUpdated, onRequireRelogin, onLogout, theme, 
   const [saving, setSaving] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
   const [itemFormOpen, setItemFormOpen] = useState(false);
+  const [deletingItem, setDeletingItem] = useState(null);
+  const [deletingProduct, setDeletingProduct] = useState(false);
   const [viewingItem, setViewingItem] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [stockItemId, setStockItemId] = useState('');
@@ -1830,8 +2168,7 @@ function InventoryApp({ user, onUserUpdated, onRequireRelogin, onLogout, theme, 
 
   useEffect(() => { refreshData(); }, []);
 
-  const pageTitle = useMemo(() => ({ dashboard: 'Dashboard', items: 'Daftar Barang', stock: 'Update Stok', history: 'Riwayat Stok', restock: 'Rekomendasi Restok', search: 'Cari Barang' }[page] || 'Dashboard'), [page]);
-  const alertCount = items.filter((item) => getStatus(item) !== 'Tersedia' || item.needs_stock_check).length;
+  const pageTitle = useMemo(() => ({ dashboard: 'Dashboard', items: 'Daftar Barang', stock: 'Update Stok', history: 'Riwayat Stok', restock: 'Rekomendasi Restok', trash: 'Recycle Bin', search: 'Cari Barang' }[page] || 'Dashboard'), [page]);
   const showToast = (message, type = 'success') => setToast({ message, type });
 
   function openAddItem() { setViewingItem(null); setEditingItem(null); setItemFormOpen(true); }
@@ -1848,6 +2185,21 @@ function InventoryApp({ user, onUserUpdated, onRequireRelogin, onLogout, theme, 
       showToast(editingItem ? 'Informasi barang berhasil diperbarui.' : 'Barang baru berhasil ditambahkan.');
     } catch (error) { showToast(error.message, 'error'); }
     finally { setSaving(false); }
+  }
+
+  async function confirmDeleteItem() {
+    if (!deletingItem) return;
+    setDeletingProduct(true);
+    try {
+      await deleteItem(deletingItem.id);
+      setDeletingItem(null);
+      await refreshData();
+      showToast(`Barang "${deletingItem.name}" berhasil dihapus.`);
+    } catch (error) {
+      showToast(error.message || 'Gagal menghapus barang.', 'error');
+    } finally {
+      setDeletingProduct(false);
+    }
   }
 
   async function saveStock(id, type, quantity, note) {
@@ -1909,13 +2261,14 @@ function InventoryApp({ user, onUserUpdated, onRequireRelogin, onLogout, theme, 
         {loadError && <div className="error-banner"><AlertCircle size={16} /><span>{loadError} Pastikan Laravel aktif dan alamat API sudah benar.</span><button onClick={refreshData}>Coba lagi</button></div>}
         {loading ? <div className="loading-state"><div className="spinner" /><span>Memuat data inventaris...</span></div> : <>
           {page === 'dashboard' && <Dashboard items={items} activities={activities} onView={setViewingItem} onEdit={startEdit} onAdd={openAddItem} setPage={setPage} />}
-          {page === 'items' && <ItemsPage items={items} onView={setViewingItem} onEdit={startEdit} onAdd={openAddItem} isDemo={isMockMode()} />}
+          {page === 'items' && <ItemsPage items={items} onView={setViewingItem} onEdit={startEdit} onDelete={setDeletingItem} onAdd={openAddItem} isDemo={isMockMode()} />}
           {page === 'stock' && <StockPage items={items} categories={categories} onSave={saveStock} onImport={applyExcelImport} onRefreshInventory={refreshData} onAdd={openAddItem} saving={saving} initialItemId={stockItemId} initialType={stockInitialType} setPage={setPage} />}
           {page === 'history' && <StockHistoryPage items={items} onView={setViewingItem} onRefreshInventory={refreshData} showToast={showToast} />}
           {page === 'restock' && <RestockPage items={items} onView={setViewingItem} setPage={setPage} />}
+          {page === 'trash' && <TrashPage onRestored={refreshData} showToast={showToast} />}
           {page === 'search' && <SearchPage items={items} query={searchQuery} setQuery={setSearchQuery} onView={setViewingItem} onEdit={startEdit} setPage={setPage} />}
         </>}
-        
+
       </div>
     </main>
     <ItemModal item={viewingItem} onClose={() => setViewingItem(null)} onEdit={startEdit} onUpdateStock={updateStockFromModal} />
@@ -1928,6 +2281,26 @@ function InventoryApp({ user, onUserUpdated, onRequireRelogin, onLogout, theme, 
       onSuggest={runSuggestion}
       categories={categories}
     />
+    {deletingItem && (
+      <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !deletingProduct) setDeletingItem(null); }}>
+        <div className="detail-modal confirm-modal" role="dialog" aria-modal="true">
+          <div className="modal-header">
+            <div>
+              <span className="eyebrow">KONFIRMASI HAPUS</span>
+              <h2>Hapus barang ini?</h2>
+            </div>
+            <button type="button" className="icon-button" disabled={deletingProduct} onClick={() => setDeletingItem(null)}><X size={18} /></button>
+          </div>
+          <p className="confirm-modal-copy">
+            Barang <strong>{deletingItem.name}</strong> ({deletingItem.code}) akan dipindahkan ke <strong>Recycle Bin</strong> dan masih dapat dipulihkan kembali jika diperlukan.
+          </p>
+          <div className="modal-actions">
+            <button type="button" className="button button-outline" disabled={deletingProduct} onClick={() => setDeletingItem(null)}>Batal</button>
+            <button type="button" className="button button-danger" disabled={deletingProduct} onClick={confirmDeleteItem}>{deletingProduct ? 'Menghapus...' : 'Ya, Hapus'}</button>
+          </div>
+        </div>
+      </div>
+    )}
     <ProfileModal
       open={profileOpen}
       user={user}
@@ -1988,7 +2361,7 @@ function LoginPage({ onLogin, notice = '' }) {
           <h1>Inventaris toko <em>lebih terkendali.</em></h1>
         </div>
         <div className="login-story-foot">
-         
+
           <span>SISTEM INVENTARIS INTERNAL</span>
         </div>
       </div>
@@ -2007,7 +2380,7 @@ function LoginPage({ onLogin, notice = '' }) {
           <div className="login-icon"><ShieldCheck size={22} /></div>
           <span className="login-eyebrow">AKSES PEMILIK TOKO</span>
           <h2>Selamat datang</h2>
-         
+
         </div>
 
         {notice && <div className="login-notice"><CheckCircle2 size={16} /><span>{notice}</span></div>}

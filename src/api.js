@@ -6,6 +6,8 @@ const USE_MOCK = import.meta.env.VITE_USE_MOCK_DATA === 'true';
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/$/, '');
 const ITEMS_KEY = 'istana-jaya-items-v2';
 const ACTIVITIES_KEY = 'istana-jaya-activities-v2';
+const TRASH_ITEMS_KEY = 'istana-jaya-trash-items-v1';
+const TRASH_LOGS_KEY = 'istana-jaya-trash-logs-v1';
 const PUBLIC_PATHS = new Set(['/health', '/auth/login']);
 
 let unauthorizedHandler = null;
@@ -295,6 +297,149 @@ export async function updateItem(id, data) {
   };
   writeStore(ITEMS_KEY, items.map((item) => item.id === String(id) ? updated : item));
   return updated;
+}
+
+export async function deleteItem(id) {
+  if (!USE_MOCK) {
+    return request(`/products/${id}`, { method: 'DELETE' });
+  }
+
+  seedMockData();
+  const items = readStore(ITEMS_KEY, initialItems);
+  const target = items.find((item) => item.id === String(id));
+  if (target) {
+    const trash = readStore(TRASH_ITEMS_KEY, []);
+    writeStore(TRASH_ITEMS_KEY, [{ ...target, deleted_at: new Date().toISOString() }, ...trash]);
+  }
+  writeStore(ITEMS_KEY, items.filter((item) => item.id !== String(id)));
+  return { deleted_id: id };
+}
+
+function formatDeletedAt(iso) {
+  if (!iso) return 'Baru saja';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return 'Baru saja';
+  return new Intl.DateTimeFormat('id-ID', {
+    day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+  }).format(date);
+}
+
+function remainingTrashDays(iso, retentionDays = 30) {
+  if (!iso) return retentionDays;
+  const deletedMs = new Date(iso).getTime();
+  if (Number.isNaN(deletedMs)) return retentionDays;
+  const elapsedDays = Math.floor((Date.now() - deletedMs) / (1000 * 60 * 60 * 24));
+  return Math.max(0, retentionDays - elapsedDays);
+}
+
+export async function getBackupItems() {
+  if (!USE_MOCK) {
+    const payload = await request('/backup');
+    const data = payload?.data || payload || {};
+    const retention = Number(data.retention_days || 30);
+    return {
+      retention_days: retention,
+      products: (data.products || []).map((raw) => ({
+        ...normalizeProduct(raw),
+        deleted_at: raw.deleted_at || null,
+        deleted_label: formatDeletedAt(raw.deleted_at),
+        remaining_days: remainingTrashDays(raw.deleted_at, retention),
+      })),
+      stock_logs: (data.stock_logs || []).map((raw) => ({
+        ...normalizeActivity(raw),
+        deleted_at: raw.deleted_at || null,
+        deleted_label: formatDeletedAt(raw.deleted_at),
+        remaining_days: remainingTrashDays(raw.deleted_at, retention),
+      })),
+    };
+  }
+
+  seedMockData();
+  const retention = 30;
+  const cutoffMs = Date.now() - retention * 24 * 60 * 60 * 1000;
+  const keepFresh = (entry) => !entry.deleted_at || new Date(entry.deleted_at).getTime() > cutoffMs;
+
+  const rawProducts = readStore(TRASH_ITEMS_KEY, []).filter(keepFresh);
+  writeStore(TRASH_ITEMS_KEY, rawProducts);
+  const trashedProducts = rawProducts.map((raw) => ({
+    ...normalizeProduct(raw),
+    deleted_at: raw.deleted_at || null,
+    deleted_label: formatDeletedAt(raw.deleted_at),
+    remaining_days: remainingTrashDays(raw.deleted_at, retention),
+  }));
+
+  const rawLogs = readStore(TRASH_LOGS_KEY, []).filter(keepFresh);
+  writeStore(TRASH_LOGS_KEY, rawLogs);
+  const trashedLogs = rawLogs.map((raw) => ({
+    ...normalizeActivity(raw),
+    deleted_at: raw.deleted_at || null,
+    deleted_label: formatDeletedAt(raw.deleted_at),
+    remaining_days: remainingTrashDays(raw.deleted_at, retention),
+  }));
+  return { retention_days: retention, products: trashedProducts, stock_logs: trashedLogs };
+}
+
+export async function restoreProduct(id) {
+  if (!USE_MOCK) {
+    const payload = await request(`/products/${id}/restore`, { method: 'POST' });
+    return normalizeProduct(unwrapOne(payload));
+  }
+
+  seedMockData();
+  const trash = readStore(TRASH_ITEMS_KEY, []);
+  const target = trash.find((item) => String(item.id) === String(id));
+  if (!target) throw new Error('Barang di backup tidak ditemukan.');
+  const { deleted_at: _deletedAt, ...rest } = target;
+  const items = readStore(ITEMS_KEY, initialItems);
+  writeStore(ITEMS_KEY, [{ ...rest, is_active: true, updated_at: new Date().toISOString() }, ...items]);
+  writeStore(TRASH_ITEMS_KEY, trash.filter((item) => String(item.id) !== String(id)));
+  return rest;
+}
+
+export async function forceDeleteProduct(id) {
+  if (!USE_MOCK) {
+    return request(`/products/${id}/force`, { method: 'DELETE' });
+  }
+
+  const trash = readStore(TRASH_ITEMS_KEY, []);
+  writeStore(TRASH_ITEMS_KEY, trash.filter((item) => String(item.id) !== String(id)));
+  return { deleted_id: id };
+}
+
+export async function restoreStockLog(id) {
+  if (!USE_MOCK) {
+    return request(`/stock-logs/${id}/restore`, { method: 'POST' });
+  }
+
+  seedMockData();
+  const trash = readStore(TRASH_LOGS_KEY, []);
+  const target = trash.find((entry) => String(entry.id) === String(id));
+  if (!target) throw new Error('Riwayat di backup tidak ditemukan.');
+  if (target.product_id) {
+    const signed = Number(target.qty_change ?? (target.type === 'out' ? -Number(target.quantity || 0) : Number(target.quantity || 0)));
+    const items = readStore(ITEMS_KEY, initialItems).map((item) => {
+      if (String(item.id) !== String(target.product_id)) return item;
+      const nextStock = Number(item.stock || 0) + signed;
+      if (nextStock < 0) throw new Error('Memulihkan riwayat ini akan membuat stok produk menjadi negatif.');
+      return { ...item, stock: nextStock, updated_at: new Date().toISOString() };
+    });
+    writeStore(ITEMS_KEY, items);
+  }
+  const { deleted_at: _deletedAt, ...rest } = target;
+  const logs = readStore(ACTIVITIES_KEY, initialActivities);
+  writeStore(ACTIVITIES_KEY, [rest, ...logs]);
+  writeStore(TRASH_LOGS_KEY, trash.filter((entry) => String(entry.id) !== String(id)));
+  return normalizeActivity(rest);
+}
+
+export async function forceDeleteStockLog(id) {
+  if (!USE_MOCK) {
+    return request(`/stock-logs/${id}/force`, { method: 'DELETE' });
+  }
+
+  const trash = readStore(TRASH_LOGS_KEY, []);
+  writeStore(TRASH_LOGS_KEY, trash.filter((entry) => String(entry.id) !== String(id)));
+  return { deleted_id: id };
 }
 
 
@@ -596,6 +741,10 @@ export async function deleteStockLog(id) {
   seedMockData();
   const logs = readStore(ACTIVITIES_KEY, initialActivities);
   const target = logs.find((entry) => String(entry.id) === String(id));
+  if (target) {
+    const trash = readStore(TRASH_LOGS_KEY, []);
+    writeStore(TRASH_LOGS_KEY, [{ ...target, deleted_at: new Date().toISOString() }, ...trash]);
+  }
   if (target?.product_id) {
     const oldSigned = Number(target.qty_change ?? (target.type === 'out' ? -Number(target.quantity || 0) : Number(target.quantity || 0)));
     const items = readStore(ITEMS_KEY, initialItems).map((item) => {
@@ -606,46 +755,6 @@ export async function deleteStockLog(id) {
   }
   writeStore(ACTIVITIES_KEY, logs.filter((entry) => String(entry.id) !== String(id)));
   return { deleted_id: id };
-}
-
-export async function getDashboardSummary() {
-  if (!USE_MOCK) {
-    const payload = await request('/dashboard/summary');
-    return payload?.data || payload;
-  }
-
-  seedMockData();
-  const items = readStore(ITEMS_KEY, initialItems);
-  const activeItems = items.filter((item) => item.is_active !== false);
-  const totalStockQty = activeItems.reduce((sum, item) => sum + Number(item.stock || 0), 0);
-  const habisCount = activeItems.filter((item) => Number(item.stock) <= 0).length;
-  const menipisCount = activeItems.filter((item) => Number(item.stock) > 0 && Number(item.stock) <= Number(item.min_stock ?? 5)).length;
-  const amanCount = activeItems.filter((item) => Number(item.stock) > Number(item.min_stock ?? 5)).length;
-  const needsStockCheckCount = activeItems.filter((item) => Boolean(item.needs_stock_check)).length;
-
-  const categories = mockCategories.map((cat) => {
-    const catItems = activeItems.filter((item) => String(item.category_id) === String(cat.id) || item.category === cat.name);
-    return {
-      id: cat.id,
-      code: cat.code,
-      name: cat.name,
-      products_count: catItems.length,
-      total_qty: catItems.reduce((sum, item) => sum + Number(item.stock || 0), 0),
-    };
-  });
-
-  return {
-    total_products: items.length,
-    active_products: activeItems.length,
-    total_stock_qty: totalStockQty,
-    needs_stock_check_count: needsStockCheckCount,
-    stock_status: {
-      AMAN: amanCount,
-      MENIPIS: menipisCount,
-      HABIS: habisCount,
-    },
-    categories,
-  };
 }
 
 export async function suggestItem(data) {
