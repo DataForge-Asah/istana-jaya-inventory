@@ -76,3 +76,14 @@ npm run build
 # Preview hasil build secara lokal
 npm run preview
 ```
+
+
+---
+
+## Deployment Produksi (Vercel)
+
+Frontend di-deploy ke **Vercel** (`https://istana-jaya-inventory.vercel.app/`) dengan konfigurasi SPA rewrite di `vercel.json`.
+
+### Environment Variables di Vercel
+- `VITE_API_BASE_URL` = `https://13.211.207.186.sslip.io/api/v1`
+- `VITE_USE_MOCK_DATA` = `false`
